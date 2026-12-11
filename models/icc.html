@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>역사이클로트론 변환기(ICC) 내부 모델</title>
+<meta name="claude:search" content="궤도 p-B11 핵융합 발전소의 역사이클로트론 변환기를 반으로 잘라 보인 3D 모델입니다. 알파 입자가 자기장 속에서 나선을 그리며 느려지고, 4분할 전극과 공진 회로에 고주파 전기가 생기는 모습이 움직입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* 화면 전체가 3D 모델. 글은 부품 이름과 설명뿐: 가리킬 때 이름표, 누르면 왼쪽 아래 설명판. */
+:root{color-scheme:dark;--bg:#05070c;--panel:#111827;--ink:#eef3fb;--muted:#bcc8da;--accent:#7fd4ff;
+  --font:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font-family:var(--font);color:var(--ink);word-break:keep-all;overflow-wrap:anywhere}
+canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#tip{position:fixed;z-index:2;pointer-events:none;padding:7px 11px;border-radius:6px;background:var(--panel);color:var(--ink);font-size:15px;font-weight:600;line-height:1.3;white-space:nowrap;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+#card{position:fixed;z-index:3;left:20px;bottom:20px;width:min(400px,calc(100% - 40px));box-sizing:border-box;padding:18px 52px 20px 22px;border-radius:10px;background:var(--panel);box-shadow:0 10px 34px rgba(0,0,0,.5)}
+#sys{margin:0 0 6px;font-size:14px;line-height:1.4;font-weight:600;color:var(--accent)}
+#nm{margin:0 0 10px;font-size:23px;line-height:1.3;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+#ds{margin:0;font-size:16px;line-height:1.7;color:var(--muted)}
+#x{position:absolute;top:8px;right:8px;width:40px;height:40px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:400 22px/1 var(--font);cursor:pointer}
+#x:hover{background:rgba(255,255,255,.1);color:var(--ink)}
+#x:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#lbs{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+.lb{position:absolute;left:0;top:0}
+.lb i{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--ink)}
+.lb b{position:absolute;left:0;top:0;height:1px;background:var(--ink);opacity:.75;transform-origin:0 0}
+.lb span{position:absolute;transform:translate(-50%,-50%);padding:3px 8px;border-radius:5px;background:var(--panel);color:var(--ink);font-size:14px;font-weight:600;line-height:1.4;white-space:nowrap}
+#ph{position:fixed;z-index:2;top:14px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:max-content;max-width:calc(100% - 24px)}
+#ph button{padding:7px 12px;border:0;border-radius:6px;background:var(--panel);color:var(--muted);font:600 14px/1.3 var(--font);cursor:pointer}
+#ph button:hover{color:var(--ink)}
+#ph button[aria-current]{background:var(--accent);color:#10131a}
+#pp{position:fixed;z-index:2;right:20px;bottom:20px;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--panel);color:var(--ink);cursor:pointer;display:grid;place-items:center;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+#pp svg{width:20px;height:20px;fill:currentColor}
+#pp[data-on="1"] .pl,#pp[data-on="0"] .pa{display:none}
+#lg{position:fixed;z-index:2;right:20px;bottom:82px;margin:0;padding:10px 14px;list-style:none;border-radius:8px;background:var(--panel);color:var(--ink);font-size:14px;line-height:1.9;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+#lg svg{width:20px;height:20px;margin:0 6px 0 -2px;vertical-align:-5px}
+#lg i{display:inline-block;width:12px;height:12px;margin:0 10px 0 2px;border-radius:50%;vertical-align:-1px;background-image:radial-gradient(circle at 34% 30%,rgba(255,255,255,.75) 0,rgba(255,255,255,0) 44%),radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 48%,rgba(0,0,0,.42) 100%)}
+#lg i.ln{width:14px;height:4px;margin:0 9px 0 1px;border-radius:2px;vertical-align:3px;background-image:none}
+#nogl{position:fixed;inset:0;margin:auto;height:max-content;max-width:30em;padding:24px;font-size:17px;line-height:1.7;text-align:center}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="역사이클로트론 변환기(ICC) 내부 모델"></canvas>
+<div id="lbs"></div>
+<div id="tip" hidden></div>
+<div id="ph" hidden></div>
+<ul id="lg" hidden></ul>
+<button id="pp" type="button" hidden aria-label="멈춤" data-on="1"><svg class="pa" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4" height="14"/><rect x="12" y="3" width="4" height="14"/></svg><svg class="pl" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l12 7-12 7z"/></svg></button>
+<aside id="card" hidden aria-live="polite">
+  <p id="sys"></p>
+  <h1 id="nm"></h1>
+  <p id="ds"></p>
+  <button id="x" type="button" aria-label="닫기">×</button>
+</aside>
+<p id="nogl" hidden>이 브라우저에서는 3D 화면을 열 수 없습니다. WebGL을 켜거나 다른 브라우저에서 열어 주세요.</p>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+const DETAIL = {"cut":[-60,120],"one":true,"keep":["역사이클로트론 변환기 진공관 (ICC)","ICC 자기장 코일","4분할 전극","세라믹 고전압 부싱","공진 인덕터","끝단 이온 수집판","전극 냉각 채널"]};
+// ===== 공용 3D 키트 =====
+const TEST = !!window.__TEST;
+// 내부 모델용: 남길 부품 이름, 축(x) 둘레로 잘라 낼 구간
+const KEEP = DETAIL && DETAIL.keep ? new Set(DETAIL.keep) : null, CUTX = (DETAIL && DETAIL.cut) || null;
+const inCut = th => { if (!CUTX) return false; const d = (((th - CUTX[0]) % 360) + 360) % 360; return d > 0 && d < CUTX[1] - CUTX[0]; };
+const PI = Math.PI, D2R = PI / 180, YAX = new THREE.Vector3(0, 1, 0);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const v3 = p => (p.isVector3 ? p : new THREE.Vector3(p[0], p[1], p[2]));
+
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: TEST });
+} catch (e) { document.getElementById('nogl').hidden = false; throw e; }
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 1, 8000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.09; controls.rotateSpeed = 0.75; controls.zoomSpeed = 0.9;
+const root = new THREE.Group(); scene.add(root);
+let cur = root, curSys = '';
+
+// ---------- 재질 ----------
+function mat(color, rough = 0.6, metal = 0, extra) {
+  const mt = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal }, extra));
+  if (!mt.transparent) det(mt, metal > 0.6 ? 'brushed' : 'fine');
+  return mt;
+}
+function cloneM(m) { const d = m.clone(); d.userData = Object.assign({}, m.userData); d.onBeforeCompile = m.onBeforeCompile; d.customProgramCacheKey = m.customProgramCacheKey; return d; }
+const dsCache = new Map();
+function DS(m) { let d = dsCache.get(m); if (!d) { d = cloneM(m); d.side = THREE.DoubleSide; dsCache.set(m, d); } return d; }
+
+// ---------- 미세 표면: 높이·얼룩 무늬를 세계 좌표로 삼면 투영 ----------
+function tnoise(nx, ny, seed) {
+  const r = rng(seed), a = new Float32Array(nx * ny); for (let i = 0; i < a.length; i++) a[i] = r();
+  return (u, v) => {
+    u = (u - Math.floor(u)) * nx; v = (v - Math.floor(v)) * ny; const x = Math.floor(u) % nx, y = Math.floor(v) % ny; let fx = u - Math.floor(u), fy = v - Math.floor(v); fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    const x1 = (x + 1) % nx, y1 = (y + 1) % ny, p = a[y * nx + x], q = a[y * nx + x1], s2 = a[y1 * nx + x], t = a[y1 * nx + x1];
+    return p + (q - p) * fx + (s2 - p) * fy + (p - q - s2 + t) * fx * fy;
+  };
+}
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const fr = x => x - Math.floor(x), hsh = (i, j) => fr(Math.sin(i * 127.1 + j * 311.7) * 43758.5453);
+// 종류별: T = 무늬 한 장의 실제 크기(m), n·r·c = 요철·거칠기·색 얼룩 세기, f(u,v,px) → [높이(px), 얼룩 0..1]
+const KIND = {
+  fine: { T: 1.3, n: 0.6, r: 0.6, c: 0.16, size: 512, mk: () => { const a = tnoise(64, 64, 1), b = tnoise(128, 128, 2), c = tnoise(4, 4, 3), d = tnoise(11, 11, 4), e = tnoise(37, 37, 5), g = tnoise(3, 40, 6);
+    return (u, v) => [0.4 * a(u, v) + 0.3 * b(u, v), 0.5 + 0.55 * (c(u, v) - 0.5) + 0.3 * (d(u, v) - 0.5) + 0.16 * (e(u, v) - 0.5) + 0.2 * (g(u, v) - 0.5)]; } },
+  brushed: { T: 1.1, n: 0.4, r: 0.9, c: 0.14, size: 512, mk: () => { const a = tnoise(6, 256, 7), b = tnoise(3, 90, 8), c = tnoise(5, 5, 9), d = tnoise(14, 14, 10);
+    return (u, v) => [0.5 * a(u, v) + 0.3 * b(u, v), 0.5 + 0.5 * (a(u, v) - 0.5) + 0.3 * (b(u, v) - 0.5) + 0.34 * (c(u, v) - 0.5) + 0.2 * (d(u, v) - 0.5)]; } },
+  plate: { T: 2.4, n: 1.0, r: 0.7, c: 0.2, size: 1024, mk: () => { const a = tnoise(5, 5, 11), b = tnoise(48, 48, 12), c = tnoise(12, 12, 13);
+    return (u, v, S) => { const row = Math.floor(v * 3), uu = u * 2 + (row % 2) * 0.5, fu = fr(uu), fv = fr(v * 3), du = Math.min(fu, 1 - fu) * S / 2, dv = Math.min(fv, 1 - fv) * S / 3, dm = Math.min(du, dv);
+      let h = -2.2 * (1 - sstep(1.2, 3.4, dm)) + 1.6 * (c(u, v) - 0.5);
+      const pu = S / 16, pv = S / 15, r1 = Math.hypot((fr(u * 16 + 0.5) - 0.5) * pu, dv - 10), r2 = Math.hypot((fr(v * 15 + 0.5) - 0.5) * pv, du - 10), rr = Math.min(r1, r2);
+      if (rr < 4) h += 1.7 * Math.sqrt(1 - rr * rr / 16);
+      return [h, 0.5 + 0.3 * (hsh(Math.floor(uu) % 2 + 7, row) - 0.5) + 0.3 * (a(u, v) - 0.5) + 0.14 * (b(u, v) - 0.5) - 0.2 * (1 - sstep(0, 16, dm))]; }; } },
+  mli: { T: 1.0, n: 1.5, r: 0.8, c: 0.34, size: 512, mk: () => { const a = tnoise(7, 7, 14), b = tnoise(17, 17, 15), c = tnoise(41, 41, 16), d = tnoise(23, 23, 17);
+    return (u, v, S) => { const r1 = 1 - Math.abs(2 * a(u, v) - 1), r2 = 1 - Math.abs(2 * b(u, v) - 1), r3 = 1 - Math.abs(2 * c(u, v) - 1), q = Math.min(Math.min(fr(u * 4), 1 - fr(u * 4)), Math.min(fr(v * 4), 1 - fr(v * 4))) * S / 4;
+      return [7 * r1 + 3.5 * r2 + 1.5 * r3 - 3 * (1 - sstep(0, 6, q)), 0.5 + 0.5 * (d(u, v) - 0.5) + 0.36 * (r2 - 0.5) - 0.12 * (1 - sstep(0, 5, q))]; }; } },
+  wind: { T: 0.24, n: 1.0, r: 0.5, c: 0.3, size: 256, mk: () => { const a = tnoise(5, 5, 18);
+    return (u, v) => { const fu = fr(u * 8), fv = fr(v * 8), su = Math.sin(PI * fu), sv = Math.sin(PI * fv);
+      return [5 * su + 5 * sv, 0.5 + 0.2 * (hsh(Math.floor(u * 8), 3) - 0.5) + 0.2 * (hsh(5, Math.floor(v * 8)) - 0.5) - 0.2 * (1 - su) - 0.2 * (1 - sv) + 0.2 * (a(u, v) - 0.5) + 0.14]; }; } },
+  concrete: { T: 4.0, n: 0.9, r: 0.4, c: 0.3, size: 1024, mk: () => { const a = tnoise(256, 256, 19), b = tnoise(64, 64, 20), c = tnoise(3, 3, 21), d = tnoise(9, 9, 22), e = tnoise(60, 60, 23);
+    return (u, v, S) => { const dj = Math.min(Math.min(u, 1 - u), Math.min(v, 1 - v)) * S;
+      return [0.9 * a(u, v) + 1.6 * b(u, v) - 2.5 * (1 - sstep(1.5, 4, dj)), 0.5 + 0.5 * (c(u, v) - 0.5) + 0.36 * (d(u, v) - 0.5) + 0.2 * (e(u, v) - 0.5) - 0.22 * (1 - sstep(0, 22, dj))]; }; } },
+  weave: { T: 0.16, n: 0.9, r: 0.5, c: 0.26, size: 128, mk: () => (u, v) => { const q = Math.sin(2 * PI * 8 * u) * Math.sin(2 * PI * 8 * v); return [2.6 * q, 0.5 + 0.3 * q]; } },
+  rib: { T: 0.5, n: 1.0, r: 0.3, c: 0.2, size: 128, mk: () => (u, v) => { const q = Math.sin(2 * PI * 4 * u); return [4 * q, 0.5 + 0.18 * q]; } }
+};
+const detCache = {};
+function detTex(kind) {
+  if (detCache[kind]) return detCache[kind];
+  const k = KIND[kind], S = k.size, f = k.mk(), H = new Float32Array(S * S), d = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = f((x + 0.5) / S, (y + 0.5) / S, S); H[y * S + x] = o[0]; d[(y * S + x) * 4 + 2] = Math.max(0, Math.min(255, o[1] * 255)); }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const gx = H[y * S + (x + 1) % S] - H[y * S + (x + S - 1) % S], gy = H[((y + 1) % S) * S + x] - H[((y + S - 1) % S) * S + x], i = (y * S + x) * 4;
+    d[i] = Math.max(0, Math.min(255, 127.5 - gx * 63.75)); d[i + 1] = Math.max(0, Math.min(255, 127.5 - gy * 63.75)); d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
+  return detCache[kind] = t;
+}
+const TRI = 'vec3 dW = pow(abs(normalize(vWN)), vec3(6.0)); dW /= (dW.x + dW.y + dW.z); vec3 dQ = vWP * dP.x; vec3 dX = texture2D(dT, dQ.zy).rgb, dY = texture2D(dT, dQ.xz).rgb, dZ = texture2D(dT, dQ.xy).rgb; float dTone = dX.b * dW.x + dY.b * dW.y + dZ.b * dW.z; vec2 dA = (dX.rg - 0.5) * dW.x, dB = (dY.rg - 0.5) * dW.y, dD = (dZ.rg - 0.5) * dW.z; vec3 dPert = vec3(dB.x + dD.x, dA.y + dD.y, dA.x + dB.y) * (2.0 * dP.y);';
+const AXI = 'vec2 dR = vWP.yz - dC; float dL = max(length(dR), 1e-4); vec3 dS = texture2D(dT, vec2(vWP.x, dL) * dP.x).rgb; float dTone = dS.b; vec3 dPert = (vec3(dS.r - 0.5, 0.0, 0.0) + vec3(0.0, dR / dL) * (dS.g - 0.5)) * (2.0 * dP.y);';
+// 재질에 미세 표면을 입힘. o: { s: 무늬 크기 배율, n, r, c, ax: [y, z] (축 둘레 감김 무늬의 중심) }
+function det(m, kind, o = {}) {
+  const k = KIND[kind], d = m.userData.det = { kind, s: 1 / (k.T * (o.s ?? 1)), n: o.n ?? k.n, r: o.r ?? k.r, c: o.c ?? k.c, ax: o.ax || null };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.dT = { value: detTex(d.kind) }; sh.uniforms.dP = { value: new THREE.Vector4(d.s, d.n, d.r, d.c) }; sh.uniforms.dC = { value: new THREE.Vector2(d.ax ? d.ax[0] : 0, d.ax ? d.ax[1] : 0) };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D dT; uniform vec4 dP; uniform vec2 dC;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + (d.ax ? AXI : TRI) + '\ndiffuseColor.rgb *= 1.0 + (dTone - 0.5) * dP.w;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 + (0.5 - dTone) * dP.z), 0.05, 1.0);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(normalize(inverseTransformDirection(normal, viewMatrix) + dPert), 0.0)).xyz);');
+  };
+  m.customProgramCacheKey = () => 'det' + (d.ax ? 1 : 0);
+  return m;
+}
+const K = { dark: mat(0x2a2e35, 0.6, 0.4), bolt: mat(0x7d838b, 0.36, 0.95), steel: mat(0x9ea5ad, 0.45, 0.85), black: mat(0x15171b, 0.75, 0.1), rubber: mat(0x1b1c1f, 0.85, 0),
+  ceramic: mat(0xf1eee6, 0.22, 0), brass: mat(0xcfab58, 0.32, 0.95), eva: mat(0xd9a521, 0.45, 0.6), glass: mat(0x9fc4dd, 0.06, 0.3),
+  ledG: mat(0x3dff7a, 0.4, 0, { emissive: 0x2dff6a, emissiveIntensity: 3 }), ledA: mat(0xffb030, 0.4, 0, { emissive: 0xffa020, emissiveIntensity: 3 }), ledR: mat(0xff4030, 0.4, 0, { emissive: 0xff2a18, emissiveIntensity: 3.2 }), ledW: mat(0xffffff, 0.4, 0, { emissive: 0xfff2dc, emissiveIntensity: 4 }),
+  wind: det(mat(0xc8854f, 0.36, 0.78), 'wind', { ax: [0, 0] }), ins: mat(0x3a2f26, 0.7, 0.05) };
+for (const k of ['ledG', 'ledA', 'ledR', 'ledW']) K[k].userData.noShadow = true;
+
+function canvasTex(size, paint, repeat) {
+  const c = document.createElement('canvas'); c.width = c.height = size; paint(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  if (repeat) t.repeat.set(repeat[0], repeat[1]); return t;
+}
+function equirect(paint, w = 1024, h = 512) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; return t;
+}
+// 밝기 범위가 넓은 환경: f(방향 벡터 x,y,z) → [r,g,b] (선형, 1 초과 가능)
+function envHDR(f, w = 512, h = 256) {
+  const d = new Uint16Array(w * h * 4), H = THREE.DataUtils.toHalfFloat;
+  for (let y = 0; y < h; y++) { const el = ((y + 0.5) / h - 0.5) * PI, cy = Math.cos(el), sy = Math.sin(el); for (let x = 0; x < w; x++) { const az = ((x + 0.5) / w - 0.5) * 2 * PI, c = f(Math.cos(az) * cy, sy, Math.sin(az) * cy), i = (y * w + x) * 4; d[i] = H(Math.min(c[0], 60000)); d[i + 1] = H(Math.min(c[1], 60000)); d[i + 2] = H(Math.min(c[2], 60000)); d[i + 3] = H(1); } }
+  const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  setEnv(t); t.dispose();
+}
+function setEnv(tex) { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(tex).texture; pm.dispose(); }
+function dirToUV(d) { const n = v3(d).clone().normalize(); return [Math.atan2(n.z, n.x) / (2 * PI) + 0.5, 0.5 - Math.asin(n.y) / PI]; }
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function plasmaMat(color, power, gain) {
+  const mt = new THREE.ShaderMaterial({
+    uniforms: { c: { value: new THREE.Color(color) }, p: { value: power }, g: { value: gain } },
+    vertexShader: 'varying vec3 n; varying vec3 v; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); n = normalize(normalMatrix*normal); v = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
+    fragmentShader: 'uniform vec3 c; uniform float p; uniform float g; varying vec3 n; varying vec3 v; void main(){ float f = pow(abs(dot(normalize(n), normalize(v))), p); gl_FragColor = vec4(c*g*f, f); }',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+  });
+  mt.userData = { inner: true, noShadow: true, order: 1 }; return mt;
+}
+class Helix extends THREE.Curve { constructor(r, h, n) { super(); this.r = r; this.h = h; this.n = n; } getPoint(t, o = new THREE.Vector3()) { const a = t * this.n * PI * 2; return o.set(Math.cos(a) * this.r, t * this.h, Math.sin(a) * this.r); } }
+
+// ---------- 묶음과 부품 ----------
+function G(fn, o = {}) {
+  const g = new THREE.Group();
+  if (o.p) g.position.copy(v3(o.p));
+  if (o.r) g.rotation.set(o.r[0], o.r[1], o.r[2]);
+  if (o.dir) g.quaternion.setFromUnitVectors(YAX, v3(o.dir).clone().normalize());
+  if (o.s) Array.isArray(o.s) ? g.scale.set(o.s[0], o.s[1], o.s[2]) : g.scale.setScalar(o.s);
+  cur.add(g);
+  if (fn) { const prev = cur; cur = g; fn(g); cur = prev; }
+  return g;
+}
+const DESC = {}; let ALLP = false;      // ALLP: 내부 모델 파일에서 만든 부품은 거르지 않음
+function P(name, desc, fn, o) {
+  DESC[name] ??= desc;
+  if (KEEP && !KEEP.has(name) && !ALLP) return null;
+  const g = G(null, o); g.userData.part = { name, desc, sys: curSys };
+  const prev = cur; cur = g; fn(g); cur = prev; return g;
+}
+function SYS(name, fn) { const prev = curSys; curSys = name; fn(); curSys = prev; }
+// 이미 만든 부품에 형상을 더함 (which = 같은 이름이 여럿일 때 몇 번째인지)
+function EXT(name, fn, which) { const gs = []; root.traverse(o => { if (o.userData.part && o.userData.part.name === name) gs.push(o); }); if (!gs.length && !KEEP) console.error('EXT: 부품 없음', name); gs.forEach((g, i) => { if (which != null && which !== i) return; const prev = cur; cur = g; fn(g, i); cur = prev; }); }
+
+// ---------- 기본 형상 ----------
+const segFor = r => (r < 0.05 ? 8 : r < 0.15 ? 12 : r < 0.5 ? 20 : r < 1.2 ? 32 : r < 3 ? 48 : 64);
+function add(geo, m, o = {}) {
+  const me = new THREE.Mesh(geo, m);
+  if (o.p) me.position.copy(v3(o.p));
+  if (o.r) me.rotation.set(o.r[0], o.r[1], o.r[2]);
+  if (o.dir) me.quaternion.setFromUnitVectors(YAX, v3(o.dir).clone().normalize());
+  if (o.s) Array.isArray(o.s) ? me.scale.set(o.s[0], o.s[1], o.s[2]) : me.scale.setScalar(o.s);
+  cur.add(me); return me;
+}
+// 모서리를 깎은 상자 (모서리에 빛이 맺히도록)
+function chamferBoxGeo(w, h, d, c) {
+  const H = [w / 2, h / 2, d / 2], D = [w, h, d], pos = [], nor = [], uv = [];
+  const pt = (ax, sg) => [0, 1, 2].map(i => sg[i] * (H[i] - (i === ax ? 0 : c)));
+  const tri = (a, b, e, n) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = e[0] - a[0], vy = e[1] - a[1], vz = e[2] - a[2];
+    const flip = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] < 0, ax = Math.abs(n[1]) > 0.5 ? 1 : Math.abs(n[2]) > 0.5 ? 2 : 0, i = ax === 0 ? 2 : 0, j = ax === 1 ? 2 : 1;
+    for (const q of flip ? [a, e, b] : [a, b, e]) { pos.push(q[0], q[1], q[2]); nor.push(n[0], n[1], n[2]); uv.push(q[i] / D[i] + 0.5, q[j] / D[j] + 0.5); }
+  };
+  const quad = (a, b, e, f, n) => { tri(a, b, e, n); tri(a, e, f, n); }, cyc = [[-1, -1], [1, -1], [1, 1], [-1, 1]], q2 = Math.SQRT1_2, q3 = 1 / Math.sqrt(3);
+  for (let ax = 0; ax < 3; ax++) for (const s of [-1, 1]) {
+    const o1 = (ax + 1) % 3, o2 = (ax + 2) % 3, n = [0, 0, 0]; n[ax] = s;
+    quad(...cyc.map(([a, b]) => { const sg = [0, 0, 0]; sg[ax] = s; sg[o1] = a; sg[o2] = b; return pt(ax, sg); }), n);
+  }
+  for (let a3 = 0; a3 < 3; a3++) { const a1 = (a3 + 1) % 3, a2 = (a3 + 2) % 3; for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) {
+    const sg = t => { const g = [0, 0, 0]; g[a1] = s1; g[a2] = s2; g[a3] = t; return g; }, n = [0, 0, 0]; n[a1] = s1 * q2; n[a2] = s2 * q2;
+    quad(pt(a1, sg(-1)), pt(a1, sg(1)), pt(a2, sg(1)), pt(a2, sg(-1)), n);
+  } }
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) { const sg = [sx, sy, sz]; tri(pt(0, sg), pt(1, sg), pt(2, sg), [sx * q3, sy * q3, sz * q3]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+const box = (w, h, d, m, p, r) => { const mn = Math.min(w, h, d); return add(mn < 0.05 ? new THREE.BoxGeometry(w, h, d) : chamferBoxGeo(w, h, d, Math.min(0.03, Math.max(0.006, mn * 0.07))), m, { p, r }); };
+function cyl(r, h, m, p, rot, o = {}) {
+  const r2 = o.r2 ?? r, rm = Math.max(r, r2), seg = o.seg ?? segFor(rm);
+  if (o.open || o.plain || rm < 0.09 || h < 0.035 || seg < 10) return add(new THREE.CylinderGeometry(r2, r, h, seg, 1, !!o.open), m, { p, r: rot });
+  const c = Math.min(0.028, Math.max(0.005, Math.min(rm, h) * 0.07)), e = 0.0005;      // 테두리를 깎은 원통
+  return add(latheGeo([[-h / 2, e], [-h / 2, Math.max(e, r - c)], [-h / 2 + c, r], [h / 2 - c, r2], [h / 2, Math.max(e, r2 - c)], [h / 2, e]], { seg }), m, { p, r: rot });
+}
+const cylX = (r, len, m, p, o) => cyl(r, len, m, p, [0, 0, -PI / 2], o);
+const cylZ = (r, len, m, p, o) => cyl(r, len, m, p, [PI / 2, 0, 0], o);
+const sph = (r, m, p, o = {}) => add(new THREE.SphereGeometry(r, o.seg ?? segFor(r), Math.max(8, (o.seg ?? segFor(r)) >> 1)), m, { p, s: o.s, r: o.r });
+// 토러스: axis = 고리의 축
+function tor(R, r, m, p, axis = 'y', o = {}) {
+  const rot = axis === 'y' ? [PI / 2, 0, 0] : axis === 'x' ? [0, PI / 2, 0] : null;
+  return add(new THREE.TorusGeometry(R, r, o.rs ?? 10, o.seg ?? segFor(R) + 8, o.arc ?? PI * 2), m, { p, r: rot });
+}
+const capsule = (r, len, m, p, rot) => add(new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), 10, segFor(r)), m, { p, r: rot });
+const tankV = (r, h, m, p) => capsule(r, h, m, p);
+const tankX = (r, len, m, p) => capsule(r, len, m, p, [0, 0, -PI / 2]);
+const tankZ = (r, len, m, p) => capsule(r, len, m, p, [PI / 2, 0, 0]);
+function strut(a, b, r, m, seg) {
+  const A = v3(a), B = v3(b), d = B.clone().sub(A), L = d.length(); if (L < 1e-5) return;
+  return add(new THREE.CylinderGeometry(r, r, L, seg ?? Math.min(segFor(r), 12)), m, { p: A.clone().add(B).multiplyScalar(0.5), dir: d });
+}
+function bar(a, b, w, h, m) {
+  const A = v3(a), B = v3(b), d = B.clone().sub(A), L = d.length(); if (L < 1e-5) return;
+  return add(new THREE.BoxGeometry(w, L, h), m, { p: A.clone().add(B).multiplyScalar(0.5), dir: d });
+}
+
+// 회전체: pts = [[축방향, 반지름], ...]. open = [θ1, θ2] 구간을 잘라 냄 (θ=0 → +z, 90° → +y, axis 'x' 기준)
+function latheGeo(pts, o = {}) {
+  const seg = o.seg ?? segFor(Math.max(...pts.map(q => q[1])));
+  let phiS = 0, phiL = PI * 2;
+  if (o.open) { phiS = -o.open[0] * D2R; phiL = (360 - (o.open[1] - o.open[0])) * D2R; }
+  const n = Math.max(6, Math.round(seg * phiL / (PI * 2)));
+  if (o.smooth) return new THREE.LatheGeometry(pts.map(q => new THREE.Vector2(q[1], q[0])), n, phiS, phiL);
+  const gs = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    if (Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6) continue;
+    gs.push(new THREE.LatheGeometry([new THREE.Vector2(a[1], a[0]), new THREE.Vector2(b[1], b[0])], n, phiS, phiL));
+  }
+  return gs.length === 1 ? gs[0] : mergeGeometries(gs);
+}
+const AXROT = { x: [0, 0, -PI / 2], y: null, z: [PI / 2, 0, 0] };
+function lathe(pts, m, o = {}) {
+  if (CUTX && o.open === undefined && o.axis === 'x') { o = Object.assign({}, o, { open: CUTX }); if (!m.transparent) m = DS(m); }
+  const me = add(latheGeo(pts, o), m, { p: o.p, r: AXROT[o.axis || 'y'] });
+  const f = pts[0], l = pts[pts.length - 1];
+  if (o.open && o.cap !== false && Math.abs(f[0] - l[0]) < 1e-6 && Math.abs(f[1] - l[1]) < 1e-6 && (o.axis || 'y') === 'x') {
+    const sh = new THREE.Shape(pts.map(q => new THREE.Vector2(q[0], q[1])));
+    for (const t of o.open) add(new THREE.ShapeGeometry(sh), DS(m), { p: o.p, r: [(90 - t) * D2R, 0, 0] });
+  }
+  return me;
+}
+// 사각 단면 고리 (코일, 플랜지). a = 축방향 중심
+function coil(a, rIn, rOut, w, m, o = {}) {
+  const c = o.chamfer ?? Math.min(w, rOut - rIn) * 0.08, h = w / 2;
+  const pts = c > 0.002
+    ? [[a - h + c, rOut], [a + h - c, rOut], [a + h, rOut - c], [a + h, rIn + c], [a + h - c, rIn], [a - h + c, rIn], [a - h, rIn + c], [a - h, rOut - c], [a - h + c, rOut]]
+    : [[a - h, rOut], [a + h, rOut], [a + h, rIn], [a - h, rIn], [a - h, rOut]];
+  return lathe(pts, m, o);
+}
+// 볼트가 달린 플랜지. 현재 묶음의 원점 기준, o.axis 방향
+function flange(a, rIn, rOut, th, m, nb = 0, o = {}) {
+  coil(a, rIn, rOut, th, m, o);
+  const ax = o.axis || 'y', rb = rIn + (rOut - rIn) * 0.62, br = Math.max(0.018, (rOut - rIn) * 0.16);
+  for (let i = 0; i < nb; i++) {
+    const t = (i + 0.5) / nb * PI * 2, c = Math.cos(t) * rb, s = Math.sin(t) * rb;
+    if (ax === 'x' && inCut(t / D2R)) continue;
+    const p = ax === 'x' ? [a, s, c] : ax === 'z' ? [c, s, a] : [c, a, s];
+    if (o.p) { p[0] += o.p[0]; p[1] += o.p[1]; p[2] += o.p[2]; }
+    cyl(br, th + br * 2.4, K.bolt, p, AXROT[ax], { seg: 6 });
+  }
+}
+// 둥근 모서리 배관
+function pipeGeo(pts, r, bend, rs) {
+  const Q = pts.map(v3), gs = []; let start = Q[0].clone();
+  for (let i = 1; i < Q.length; i++) {
+    const A = Q[i - 1], B = Q[i]; let end = B.clone(), arc = null, nxt = null;
+    if (i < Q.length - 1) {
+      const C = Q[i + 1], u = B.clone().sub(A).normalize(), w = C.clone().sub(B).normalize();
+      const ang = Math.acos(THREE.MathUtils.clamp(u.dot(w), -1, 1));
+      if (ang > 0.02) {
+        const t = Math.min(bend * Math.tan(ang / 2), A.distanceTo(B) * 0.45, B.distanceTo(C) * 0.45);
+        end = B.clone().addScaledVector(u, -t); nxt = B.clone().addScaledVector(w, t);
+        arc = new THREE.QuadraticBezierCurve3(end.clone(), B.clone(), nxt);
+      }
+    }
+    const d = end.clone().sub(start), L = d.length();
+    if (L > 1e-4) {
+      const g = new THREE.CylinderGeometry(r, r, L, rs, 1, true);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(YAX, d.normalize())); g.translate((start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
+      gs.push(g);
+    }
+    if (arc) { gs.push(new THREE.TubeGeometry(arc, 7, r, rs, false)); start = nxt; } else start = end;
+  }
+  return gs.length === 1 ? gs[0] : mergeGeometries(gs);
+}
+function joint(r, m) {      // 배관 이음: 현재 묶음의 y축 방향
+  if (r < 0.07) { cyl(r * 1.4, r * 1.5, m, null, null, { seg: 10, plain: true }); return; }
+  for (const e of [-1, 1]) cyl(r * 1.62, r * 0.34, m, [0, e * r * 0.2, 0], null, { seg: 14, plain: true });
+  for (let k = 0; k < 8; k++) { const a = k * PI / 4; cyl(r * 0.15, r * 1.2, K.bolt, [Math.cos(a) * r * 1.33, 0, Math.sin(a) * r * 1.33], null, { seg: 6 }); }
+}
+function pipe(pts, r, m, o = {}) {
+  const me = add(pipeGeo(pts, r, o.bend ?? r * 2.6, o.rs ?? Math.min(segFor(r), 14)), m);
+  if (r >= 0.035 && o.fl !== false) {
+    const Q = pts.map(v3), sp = o.sp ?? Math.max(2.4, r * 24);
+    for (let i = 0; i < Q.length - 1; i++) {
+      const A = Q[i], d = Q[i + 1].clone().sub(A), L = d.length(); if (L < 1.3) continue; d.normalize();
+      const n = Math.max(1, Math.round(L / sp)); for (let k = 0; k < n; k++) G(() => joint(r, m), { p: A.clone().addScaledVector(d, L * (k + 0.5) / n), dir: d });
+    }
+  }
+  return me;
+}
+function cable(a, b, ctrl, r, m, seg = 14) {
+  return add(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(v3(a), v3(ctrl), v3(b)), seg, r, 6, false), m);
+}
+function cable3(a, b, c, d, r, m, seg = 20) {
+  return add(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(v3(a), v3(b), v3(c), v3(d)), seg, r, 6, false), m);
+}
+function sag(a, b, drop, r, m, seg = 16) { const A = v3(a), B = v3(b); return cable(A, B, A.clone().add(B).multiplyScalar(0.5).add(V(0, -drop * 2, 0)), r, m, seg); }
+// 사각 트러스
+function truss(a, b, w, r, m, bay) {
+  const A = v3(a), B = v3(b), d = B.clone().sub(A), L = d.length(); d.normalize();
+  const s = d.clone().cross(Math.abs(d.y) > 0.9 ? V(1, 0, 0) : YAX).normalize(), u = s.clone().cross(d).normalize();
+  const n = Math.max(1, Math.round(L / (bay || w))), h = w / 2, sx = [h, h, -h, -h], ux = [h, -h, -h, h];
+  const cn = (i, k) => A.clone().addScaledVector(d, L * i / n).addScaledVector(s, sx[k]).addScaledVector(u, ux[k]);
+  for (let k = 0; k < 4; k++) strut(cn(0, k), cn(n, k), r, m, 8);
+  for (let i = 0; i <= n; i++) for (let k = 0; k < 4; k++) add(new THREE.IcosahedronGeometry(r * 2.1, 0), m, { p: cn(i, k) });
+  for (let i = 0; i <= n; i++) for (let k = 0; k < 4; k++) strut(cn(i, k), cn(i, (k + 1) % 4), r * 0.7, m, 6);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; (i + k) % 2 ? strut(cn(i, k), cn(i + 1, k2), r * 0.6, m, 6) : strut(cn(i, k2), cn(i + 1, k), r * 0.6, m, 6); }
+}
+// 애자(주름 절연체): 원점에서 +y 방향
+function bushing(len, r, n, m, o = {}) {
+  const pts = [[0, r * 0.55]];
+  for (let i = 0; i < n; i++) { const y0 = len * i / n, y1 = len * (i + 1) / n; pts.push([y0 + (y1 - y0) * 0.15, r], [y0 + (y1 - y0) * 0.55, r * 0.55], [y1, r * 0.55]); }
+  pts.push([len, 0.001]);
+  return lathe(pts, m, Object.assign({ seg: 14 }, o));
+}
+const VALVE_RED = mat(0xb3271e, 0.5, 0.2);
+// 냉각 핀 묶음: 중심 p, 핀이 x 방향으로 늘어섬
+function finBank(w, h, d, n, m, p, r) { G(() => { for (let k = 0; k < n; k++) box(Math.min(0.03, w / n * 0.4), h, d, m, [-w / 2 + (k + 0.5) * w / n, 0, 0]); }, { p, r }); }
+// 함체: 받침 틀, 문, 경첩, 손잡이, 환기 살, 표시등, 걸이 고리. p = 바닥 중심, face = 문이 보는 방향 (+1 → +z, 0 → 양쪽)
+function cabinet(w, h, d, m, p, o = {}) {
+  G(() => {
+    const b = 0.1, faces = o.face === 0 ? [1, -1] : [o.face ?? 1], n = o.doors ?? Math.max(1, Math.round(w / 0.85)), dw = w / n, y0 = b + 0.05, dh = h - b - 0.12;
+    for (const sz of [-1, 1]) box(w + 0.05, b, 0.1, K.dark, [0, b / 2, sz * (d / 2 - 0.06)]); for (const sx of [-1, 1]) box(0.1, b, d - 0.1, K.dark, [sx * (w / 2 - 0.04), b / 2, 0]);
+    box(w, h - b, d, m, [0, b + (h - b) / 2, 0]); box(w + 0.05, 0.045, d + 0.05, o.band || m, [0, h + 0.012, 0]);
+    if (o.band) box(w + 0.014, 0.09, d + 0.014, o.band, [0, h - 0.16, 0]);
+    for (const f of faces) for (let i = 0; i < n; i++) {
+      const x = -w / 2 + (i + 0.5) * dw, z = f * (d / 2 + 0.013), sd = i % 2 ? -1 : 1;
+      box(dw - 0.045, dh, 0.026, o.door || m, [x, y0 + dh / 2, z]);
+      box(0.028, 0.17, 0.035, K.bolt, [x + sd * (dw / 2 - 0.085), y0 + dh * 0.5, z + f * 0.026]);
+      for (const yy of [0.14, 0.86]) box(0.03, 0.1, 0.03, K.dark, [x - sd * (dw / 2 - 0.022), y0 + dh * yy, z + f * 0.014]);
+      if (o.vent !== false) for (let k = 0; k < 6; k++) box(dw * 0.6, 0.02, 0.022, K.dark, [x, y0 + dh * 0.08 + k * 0.045, z + f * 0.014]);
+      if (o.led !== false && dh > 1) { box(dw * 0.46, 0.11, 0.014, K.black, [x, y0 + dh * 0.8, z + f * 0.014]); box(0.03, 0.03, 0.014, K.ledG, [x - dw * 0.13, y0 + dh * 0.8, z + f * 0.024]); box(0.03, 0.03, 0.014, (i + (p ? Math.round(p[0]) : 0)) % 3 ? K.ledG : K.ledA, [x, y0 + dh * 0.8, z + f * 0.024]); }
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.045, 0.1, 0.12, K.steel, [sx * (w / 2 - 0.1), h + 0.08, sz * (d / 2 - 0.1)]);
+    if (o.fins) for (const sx of [-1, 1]) finBank(0.12, h * 0.55, d * 0.8, 4, K.steel, [sx * (w / 2 + 0.07), h * 0.55, 0]);
+    for (let k = 0; k < (o.glands ?? 0); k++) { const x = -w / 2 + (k + 0.5) * w / o.glands; cyl(0.05, 0.12, K.bolt, [x, h + 0.09, 0], null, { seg: 8 }); }
+  }, { p, r: o.r });
+}
+// 컨테이너형 모듈: 골판 옆면, 모서리 주물, 잠금봉 달린 문, 지붕 보, 환기구. p = 바닥 중심, 길이는 x 방향
+function container(L, h, w, m, p, o = {}) {
+  G(() => {
+    const y = h / 2 + 0.15; box(L - 0.1, h - 0.1, w - 0.1, m, [0, y, 0]);
+    for (const sz of [-1, 1]) { box(L, 0.15, 0.14, K.dark, [0, 0.075, sz * (w / 2 - 0.07)]); box(L, 0.1, 0.1, m, [0, h + 0.1, sz * (w / 2 - 0.05)]); }
+    for (const sx of [-1, 1]) { box(0.14, 0.15, w, K.dark, [sx * (L / 2 - 0.07), 0.075, 0]); box(0.1, 0.1, w, m, [sx * (L / 2 - 0.05), h + 0.1, 0]); }
+    const n = Math.round(L / 0.3);
+    for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * L / n; if (i % 2) for (const s of [-1, 1]) box(L / n * 1.04, h - 0.24, 0.05, m, [x, y, s * (w / 2 - 0.035)]); }
+    for (let i = 0; i < Math.round(L / 0.6); i++) box(0.3, 0.035, w - 0.2, m, [-L / 2 + 0.45 + i * 0.6, h + 0.115, 0]);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { box(0.14, h - 0.06, 0.14, m, [sx * (L / 2 - 0.07), y, sz * (w / 2 - 0.07)]); for (const yy of [0.09, h + 0.09]) box(0.18, 0.13, 0.18, K.dark, [sx * (L / 2 - 0.08), yy + 0.02, sz * (w / 2 - 0.08)]); }
+    for (const s of [-1, 1]) { box(0.035, h * 0.86, w * 0.44, o.door || m, [L / 2 - 0.02, y, s * w * 0.225]); for (const q of [0.1, 0.32]) { cyl(0.018, h * 0.84, K.bolt, [L / 2 + 0.015, y, s * w * q], null, { seg: 6 }); for (const yy of [-0.3, 0.3]) box(0.03, 0.05, 0.07, K.dark, [L / 2 + 0.015, y + yy * h, s * w * q]); } box(0.03, 0.04, 0.16, K.bolt, [L / 2 + 0.03, y - 0.05, s * w * 0.21]); }
+    box(0.03, h * 0.5, w * 0.6, m, [-L / 2 + 0.02, y, 0]); for (let k = 0; k < 6; k++) box(0.03, 0.03, w * 0.5, K.dark, [-L / 2 + 0.005, y - h * 0.18 + k * h * 0.07, 0]);
+  }, { p, r: o.r });
+}
+// 볼트 고리: 현재 묶음의 y축 둘레
+function bolts(n, R, br, len, y = 0, m = K.bolt) { for (let k = 0; k < n; k++) { const a = (k + 0.5) / n * PI * 2; cyl(br, len, m, [Math.cos(a) * R, y, Math.sin(a) * R], null, { seg: 6 }); } }
+// 포트(노즐): 현재 묶음의 +y 방향으로 솟음. kind: blank | view | feed | gauge | cap
+function port(r, len, m, kind = 'blank') {
+  cyl(r, len, m, [0, len / 2, 0], null, { plain: true }); flange(len, r * 0.9, r * 1.5, r * 0.32, m, r >= 0.07 ? 8 : 0);
+  const y = len + r * 0.32;
+  if (kind === 'view') { flange(y, r * 0.8, r * 1.5, r * 0.3, m, 0); cyl(r * 0.84, 0.02, K.glass, [0, y + r * 0.1, 0], null, { plain: true }); }
+  else if (kind === 'feed') { cyl(r * 1.5, r * 0.26, m, [0, y, 0], null, { plain: true }); G(() => bushing(r * 3.2, r * 0.75, 3, K.ceramic), { p: [0, y + r * 0.12, 0] }); cyl(r * 0.22, r * 0.9, K.brass, [0, y + r * 3.7, 0], null, { seg: 6 }); }
+  else if (kind === 'gauge') { cyl(r * 1.5, r * 0.26, m, [0, y, 0], null, { plain: true }); cyl(r * 0.5, r * 1.2, K.bolt, [0, y + r * 0.7, 0], null, { seg: 8 }); box(r * 2.4, r * 2.2, r * 2, K.dark, [0, y + r * 2.3, 0]); box(r * 1.2, r * 0.3, 0.012, K.ledG, [0, y + r * 2.6, r * 1.01]); }
+  else if (kind === 'cap') { cyl(r * 1.5, r * 0.26, m, [0, y, 0], null, { plain: true }); sph(r * 0.95, m, [0, y + r * 0.1, 0], { s: [1, 0.55, 1], seg: 14 }); }
+  else cyl(r * 1.5, r * 0.26, m, [0, y, 0], null, { plain: true });
+}
+// 밸브: 현재 묶음 원점이 배관 중심, 배관은 x 방향, 손잡이는 +y. act = 구동기 달린 형
+function valve(r, m, act) {
+  sph(r * 1.7, m, [0, 0, 0], { seg: 12 }); for (const e of [-1, 1]) cylX(r * 1.6, r * 0.4, m, [e * r * 2.0, 0, 0], { seg: 12, plain: true });
+  cyl(r * 0.75, r * 2.2, m, [0, r * 2.2, 0], null, { seg: 10, plain: true }); cyl(r * 1.2, r * 0.3, K.bolt, [0, r * 1.5, 0], null, { seg: 10, plain: true });
+  if (act) { cyl(r * 1.7, r * 2.6, K.dark, [0, r * 4.4, 0], null, { seg: 14 }); box(r * 1.6, r * 1.2, r * 1.6, K.steel, [r * 1.9, r * 4.2, 0]); }
+  else { cyl(r * 0.2, r * 1.6, K.bolt, [0, r * 3.8, 0], null, { seg: 6 }); tor(r * 2.0, r * 0.22, VALVE_RED, [0, r * 4.5, 0], 'y', { rs: 6, seg: 16 }); for (let k = 0; k < 3; k++) { const a = k * PI / 3; strut([Math.cos(a) * r * 2, r * 4.5, Math.sin(a) * r * 2], [-Math.cos(a) * r * 2, r * 4.5, -Math.sin(a) * r * 2], r * 0.13, VALVE_RED, 5); } }
+}
+// 받침대(안장): 가로 원통 아래. p = 원통 중심 바로 아래 바닥, R = 원통 반지름, hh = 바닥에서 중심까지
+function saddle(R, hh, w, m, p, alongX = true) {
+  G(() => { box(w, 0.08, R * 1.7, m, [0, 0.04, 0]); box(w * 0.5, hh - R * 0.55, R * 1.3, m, [0, (hh - R * 0.55) / 2, 0]); box(w, R * 0.5, R * 1.7, m, [0, hh - R * 0.8, 0]); for (const sz of [-1, 1]) cyl(0.03, 0.1, K.bolt, [0, 0.1, sz * R * 0.72], null, { seg: 6 }); }, { p, r: alongX ? null : [0, PI / 2, 0] });
+}
+// 작업등: 기둥 끝의 투광기. p = 등 위치, dir = 비추는 방향
+function lamp(p, dir, m = K.ledW) { G(() => { box(0.34, 0.1, 0.24, K.dark, [0, -0.02, 0]); box(0.3, 0.02, 0.2, m, [0, 0.04, 0]); for (let k = 0; k < 5; k++) box(0.3, 0.05, 0.012, K.dark, [0, -0.09, -0.08 + k * 0.04]); }, { p, dir }); }
+// 케이블 다발: 꺾은선을 따라 n가닥 + 묶음 띠
+function harness(pts, n, r, mats, o = {}) {
+  const Q = pts.map(v3), up = v3(o.up || [0, 1, 0]);
+  for (let k = 0; k < n; k++) { const a = k / n * PI * 2, off = n > 1 ? r * 1.15 : 0; const d0 = Q[1].clone().sub(Q[0]).normalize(), s = d0.clone().cross(up).normalize(), u = s.clone().cross(d0).normalize(), sh = s.multiplyScalar(Math.cos(a) * off).addScaledVector(u, Math.sin(a) * off); add(pipeGeo(Q.map(q => q.clone().add(sh)), r, o.bend ?? r * 6, 6), mats[k % mats.length]); }
+  for (let i = 0; i < Q.length - 1; i++) { const A = Q[i], d = Q[i + 1].clone().sub(A), L = d.length(), m2 = Math.max(1, Math.round(L / (o.tie ?? 0.9))); d.normalize(); for (let k = 0; k < m2; k++) add(new THREE.CylinderGeometry(r * 2.5, r * 2.5, r * 1.6, 8), K.black, { p: A.clone().addScaledVector(d, L * (k + 0.5) / m2), dir: d }); }
+}
+// 감은 코일(x축 둘레): 원판형 권선 n장 + 절연 간격 + 죔쇠. a = 축 방향 중심, o.c = 축이 지나는 점
+function wcoil(a, rIn, rOut, w, o = {}) {
+  const n = o.n ?? Math.max(2, Math.round(w / 0.15)), gap = 0.016, pw = (w - gap * (n - 1)) / n, c = o.c || [0, 0, 0], lo = { axis: 'x', seg: o.seg, p: c };
+  for (let i = 0; i < n; i++) coil(a - w / 2 + pw / 2 + i * (pw + gap), rIn, rOut, pw, o.m || K.wind, Object.assign({ chamfer: 0.01 }, lo));
+  coil(a, rIn + 0.014, rOut - 0.014, w - 0.006, K.ins, Object.assign({ chamfer: 0 }, lo));
+  const nc = o.clamps ?? Math.max(6, Math.round(rOut * 4.5)), skip = o.skip || (() => false), cm = o.cm || K.steel, t = rOut - rIn;
+  for (let k = 0; k < nc; k++) { const th = ((k + 0.5) / nc * 360 + (o.th0 ?? 0)) % 360; if (skip(th) || inCut(th)) continue; G(() => {
+    box(w + 0.1, 0.04, 0.13, cm, [0, rOut + 0.022, 0]); box(w + 0.1, 0.04, 0.13, cm, [0, rIn - 0.022, 0]);
+    for (const e of [-1, 1]) { box(0.03, t + 0.1, 0.11, cm, [e * (w / 2 + 0.035), (rOut + rIn) / 2, 0]); for (const rr of [rOut - t * 0.2, rIn + t * 0.2]) cylX(0.024, 0.035, K.bolt, [e * (w / 2 + 0.062), rr, 0], { seg: 6 }); }
+  }, { p: [a + c[0], c[1], c[2]], r: [PI / 2 - th * D2R, 0, 0] }); }
+}
+// 축(x) 둘레 방위각 th의 바깥 방향을 +y로 하는 묶음. c = 축이 지나는 점
+function radialAt(c, th, fn, x = 0) { return G(fn, { p: [x + c[0], c[1], c[2]], r: [PI / 2 - th * D2R, 0, 0] }); }
+// 난간: 꺾은선 pts (윗면 높이 h)
+function handrail(pts, h, m) {
+  const Q = pts.map(v3);
+  for (let i = 0; i < Q.length - 1; i++) {
+    const a = Q[i], b = Q[i + 1], L = a.distanceTo(b), n = Math.max(1, Math.round(L / 1.6));
+    for (const k of [1, 0.5]) strut(a.clone().add(V(0, h * k, 0)), b.clone().add(V(0, h * k, 0)), 0.022, m, 6);
+    for (let j = 0; j <= n; j++) { const q = a.clone().lerp(b, j / n); strut(q, q.clone().add(V(0, h, 0)), 0.022, m, 6); }
+  }
+}
+// 사다리형 케이블 트레이 (a→b)
+function tray(a, b, w, m) {
+  const A = v3(a), B = v3(b), d = B.clone().sub(A), L = d.length(); d.normalize();
+  const s = d.clone().cross(YAX).normalize().multiplyScalar(w / 2);
+  for (const k of [-1, 1]) bar(A.clone().addScaledVector(s, k), B.clone().addScaledVector(s, k), 0.04, 0.1, m);
+  const n = Math.round(L / 0.5);
+  for (let i = 0; i <= n; i++) { const q = A.clone().addScaledVector(d, L * i / n); strut(q.clone().sub(s), q.clone().add(s), 0.015, m, 6); }
+}
+
+// ---------- 병합 ----------
+function bake() {
+  root.updateMatrixWorld(true);
+  const buckets = new Map(), meshes = [];
+  root.traverse(o => { if (o.isMesh && !o.userData.live) meshes.push(o); });
+  const inv = new THREE.Matrix4(), rel = new THREE.Matrix4();
+  for (const me of meshes) {
+    let ow = me.parent; while (ow !== root && !ow.userData.part) ow = ow.parent;
+    inv.copy(ow.matrixWorld).invert(); rel.multiplyMatrices(inv, me.matrixWorld);
+    const g = me.geometry;
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    if (!g.index) { const n = g.attributes.position.count, ix = new Uint32Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
+    g.applyMatrix4(rel);
+    if (rel.determinant() < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 2]; ix[i + 2] = t; } }
+    let bm = buckets.get(ow); if (!bm) buckets.set(ow, bm = new Map());
+    let arr = bm.get(me.material); if (!arr) bm.set(me.material, arr = []);
+    arr.push(g); me.parent.remove(me);
+  }
+  for (const [ow, bm] of buckets) for (const [mt, arr] of bm) {
+    const g = arr.length === 1 ? arr[0] : mergeGeometries(arr, false);
+    if (!g) { console.error('merge failed', ow.userData.part && ow.userData.part.name); continue; }
+    if (arr.length > 1) arr.forEach(a => a.dispose());
+    const me = new THREE.Mesh(g, mt); me.renderOrder = mt.userData.order || 0; ow.add(me);
+  }
+}
+
+function sunLight(dir, intensity, color, size, target = [0, 0, 0]) {
+  const l = new THREE.DirectionalLight(color, intensity), t = v3(target);
+  l.position.copy(v3(dir).clone().normalize().multiplyScalar(size * 2.5).add(t)); l.target.position.copy(t);
+  l.castShadow = true; const c = l.shadow.camera; c.left = -size; c.right = size; c.top = size; c.bottom = -size; c.near = 1; c.far = size * 6;
+  l.shadow.mapSize.set(4096, 4096); l.shadow.bias = -0.0003; l.shadow.normalBias = 0.06; l.shadow.radius = 2.5;
+  scene.add(l); scene.add(l.target); return l;
+}
+
+// ---------- 효과: 입자, 흐르는 선, 이름표 ----------
+const FX = new THREE.Group(); scene.add(FX);
+const PTS = [], FLOWS = [], LABELS = [];
+// 입자 공통 색: 양전하는 붉은 계열, 음전하는 푸른 계열, 중성은 흰색·회색. 원소마다 늘 같은 색
+const PAL = { e: 0x2ec4f0, hm: 0x5b6cff, hp: 0xe8483c, h: 0xf1f3f6, h2: 0x8b95a1, b: 0x3dbb5e, bv: 0xb9e3c1, bp: 0x8c5a33, a: 0xf0bf2c, f: 0xf5862a, x: 0xc3adff, cs: 0xcdb98a, ice: 0xa3d5ff };
+const hex = c => '#' + c.toString(16).padStart(6, '0'), BALL = 1.3;
+PAL.n = 0xc3cad4;
+// 공 여러 개가 붙은 입자. 공 하나 = [x, y, z, 반지름, 색 번호], 좌표는 그림 칸(반지름 1) 기준.
+// 색 번호: 0 양성자(빨강), 1 중성자(회색), 2 전자(하늘색), 3 그 입자의 바탕색. ext = 전체 지름 / 공 하나 지름
+const NUC = {
+  a: { ext: 2.044, s: [[0.153, -0.396, 0.284, 0.489, 0], [0.212, 0.429, 0.179, 0.489, 0], [0.144, -0.072, -0.485, 0.489, 1], [-0.509, 0.039, 0.022, 0.489, 1]] },
+  b: { ext: 2.882, s: [[0.172, 0.168, -0.523, 0.347, 0], [-0.041, 0.374, -0.012, 0.347, 1], [0.164, -0.619, 0.130, 0.347, 0], [0.541, 0.308, -0.083, 0.347, 0], [-0.556, 0.108, 0.108, 0.347, 0], [-0.411, 0.232, -0.451, 0.347, 1], [-0.268, -0.318, 0.399, 0.347, 1], [-0.184, 0.249, 0.546, 0.347, 0], [0.459, -0.258, -0.232, 0.347, 1], [-0.123, -0.193, -0.161, 0.347, 1], [0.247, -0.053, 0.280, 0.347, 1]] },
+  g: { ext: 1.890, s: [[-0.191, -0.211, 0.375, 0.529, 3], [0.292, 0.341, 0.313, 0.450, 3], [0.459, -0.247, 0.076, 0.423, 3], [-0.271, 0.387, 0.069, 0.370, 3], [0.160, 0.183, -0.352, 0.476, 3], [-0.006, -0.398, -0.227, 0.344, 3], [-0.444, -0.056, -0.255, 0.397, 3]] },
+  h2: { ext: 1.8, s: [[-0.444, 0, 0, 0.556, 3], [0.444, 0, 0, 0.556, 3]] },                       // 수소 분자: 원자 둘
+  h1: { ext: 1.96, flat: 1, s: [[0, 0, 0, 0.51, 0], [0.71, 0, 0, 0.285, 2]] },                      // 수소 원자: 양성자 + 전자 1
+  hm: { ext: 1.96, flat: 1, s: [[0, 0, 0, 0.51, 0], [0.71, 0, 0, 0.285, 2], [-0.6, 0.38, 0, 0.285, 2]] }  // 수소 음이온: 양성자 + 전자 2
+};
+// 중성 붕소 원자: 원자핵(11) 둘레에 전자 5
+NUC.bn = { ext: 2.882 / 0.78, s: NUC.b.s.map(q => [q[0] * 0.78, q[1] * 0.78, q[2] * 0.78, q[3] * 0.78, q[4]]).concat([[0.86, 0, 0], [-0.3, 0.8, 0.1], [-0.4, -0.6, 0.46], [0.1, -0.35, -0.78], [0.05, 0.5, -0.7]].map(q => [q[0], q[1], q[2], 0.13, 2])) };
+const MS = 16;
+
+// 빛나는 점 n개. set(i, x, y, z, 불투명도), off(i), 다 옮긴 뒤 done()
+function fxPoints(n, color, size, o = {}) {
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(n * 3), al = new Float32Array(n);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('al', new THREE.BufferAttribute(al, 1));
+  const mt = new THREE.ShaderMaterial({
+    uniforms: { c: { value: new THREE.Color(color) }, s: { value: size * (o.crisp ? BALL : 1) }, k: { value: 900 }, g: { value: o.gain ?? 1.5 }, o: { value: 1 } },
+    vertexShader: 'attribute float al; uniform float s; uniform float k; uniform float o; varying float a; void main(){ a = al * o; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = a > 0.004 ? max(3., s*k/-mv.z) : 0.; gl_Position = projectionMatrix*mv; }',
+    fragmentShader: 'uniform vec3 c; uniform float g; varying float a; void main(){ float d = length(gl_PointCoord-.5)*2.; if (d > 1. || a <= 0.) discard; float f = 1.-d; f *= f; gl_FragColor = vec4(c*g + vec3(pow(f,4.)*.9), min(1.,a)*smoothstep(0.,.3,f)); }',
+    transparent: true, blending: o.add === false || o.crisp ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false
+  });
+  // 공 모양 입자: 점 하나를 빛 받는 공으로 그림 (밝은 면, 그늘, 반사광). 깊이를 써서 앞뒤가 맞게 가려짐.
+  // 가장자리와 흐려짐은 표본 덮기(alpha to coverage)로 처리
+  if (o.crisp) {
+    mt.fragmentShader = 'uniform vec3 c; uniform float g; varying float a; void main(){ vec2 q = gl_PointCoord*2.-1.; float r2 = dot(q,q); if (r2 > 1. || a <= 0.) discard;'
+      + ' vec3 n = vec3(q.x, -q.y, sqrt(1.-r2)); vec3 L = normalize(vec3(-.48,.62,.62)); float w = .5+.5*dot(n,L);'
+      + ' vec3 col = c*g*(.16 + 1.02*w*w); col += c*.1*pow(1.-n.z, 2.)*max(0.,-dot(n,L));'
+      + ' col += vec3(pow(max(dot(n, normalize(L+vec3(0.,0.,1.))),0.), 42.))*.5; col *= mix(.7, 1., smoothstep(0.,.5,n.z));'
+      + ' gl_FragColor = vec4(col, min(1.,a)*(1.-smoothstep(.84,1.,r2))); }';
+    mt.vertexShader = mt.vertexShader.replace('max(3.,', 'max(4.,');
+    mt.blending = THREE.NoBlending; mt.depthWrite = true; mt.alphaToCoverage = true;
+  }
+  // 공 여러 개가 붙은 입자: 칸 하나 안에 공들을 그리고, 입자마다 다른 방향으로 천천히 돎
+  if (o.nuc) {
+    const N = NUC[o.nuc], cols = [PAL.hp, PAL.n, PAL.e, color], S = [], SC = [];
+    for (let i = 0; i < MS; i++) { const q = N.s[i] || [0, 0, 0, 0, 3]; S.push(new THREE.Vector4(q[0], q[1], q[2], q[3])); SC.push(new THREE.Color(cols[q[4]])); }
+    Object.assign(mt.uniforms, { S: { value: S }, SC: { value: SC }, NS: { value: N.s.length }, tm: { value: 0 }, fl: { value: N.flat ? 1 : 0 } });
+    mt.uniforms.s.value = size * N.ext * BALL;
+    mt.vertexShader = 'attribute float al; uniform float s; uniform float k; uniform float o; uniform float tm; uniform float fl; varying float a; varying mat3 R; float hs(float n){ return fract(sin(n*12.9898)*43758.5453); }'
+      + ' void main(){ a = al*o; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = a > 0.004 ? max(7., s*k/-mv.z) : 0.; gl_Position = projectionMatrix*mv;'
+      + ' float id = float(gl_VertexID); vec3 ax = fl > .5 ? vec3(0.,0.,1.) : normalize(vec3(hs(id+.1)-.5, hs(id+.7)-.5, hs(id+1.3)-.5)+1e-4);'
+      + ' float an = hs(id+2.1)*6.2832 + tm*(.5+1.1*hs(id+3.3))*(hs(id+4.9) > .5 ? 1. : -1.); float c = cos(an), sn = sin(an), ic = 1.-c;'
+      + ' R = mat3(c+ax.x*ax.x*ic, ax.y*ax.x*ic+ax.z*sn, ax.z*ax.x*ic-ax.y*sn, ax.x*ax.y*ic-ax.z*sn, c+ax.y*ax.y*ic, ax.z*ax.y*ic+ax.x*sn, ax.x*ax.z*ic+ax.y*sn, ax.y*ax.z*ic-ax.x*sn, c+ax.z*ax.z*ic); }';
+    mt.fragmentShader = 'uniform vec4 S[' + MS + ']; uniform vec3 SC[' + MS + ']; uniform int NS; uniform float g; varying float a; varying mat3 R;'
+      + ' void main(){ if (a <= 0.) discard; vec2 q = gl_PointCoord*2.-1.; q.y = -q.y; vec3 C[' + MS + ']; float zb = -9., cov = 0.; vec3 nb = vec3(0.,0.,1.), cb = vec3(0.); int hit = -1;'
+      + ' for (int i = 0; i < ' + MS + '; i++) { if (i >= NS) break; vec3 c = R*S[i].xyz; C[i] = c; float r2 = S[i].w*S[i].w; vec2 d = q-c.xy; float d2 = dot(d,d);'
+      + ' if (d2 < r2) { float h = sqrt(r2-d2); cov = max(cov, 1.-smoothstep(.72,1.,d2/r2)); if (c.z+h > zb) { zb = c.z+h; nb = vec3(d,h)/S[i].w; cb = SC[i]; hit = i; } } }'
+      + ' if (hit < 0) discard; vec3 P = vec3(q, zb); float ao = 1.;'
+      + ' for (int i = 0; i < ' + MS + '; i++) { if (i >= NS) break; if (i == hit) continue; float d = length(P-C[i])-S[i].w; ao *= mix(.42, 1., clamp(d/(S[i].w*.8), 0., 1.)); }'
+      + ' vec3 L = normalize(vec3(-.48,.62,.62)); float w = .5+.5*dot(nb,L); vec3 col = cb*g*(.16+1.02*w*w);'
+      + ' col += vec3(pow(max(dot(nb, normalize(L+vec3(0.,0.,1.))),0.), 42.))*.4; col *= mix(.42,1.,smoothstep(0.,.62,nb.z))*ao;'
+      + ' gl_FragColor = vec4(col, min(1.,a)*cov); }';
+  }
+  const ob = new THREE.Points(g, mt); ob.frustumCulled = false; ob.renderOrder = 5; (o.parent || FX).add(ob); PTS.push(mt);
+  return { n, mt, set(i, x, y, z, a = 1) { pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; al[i] = a; }, off(i) { al[i] = 0; }, done() { g.attributes.position.needsUpdate = true; g.attributes.al.needsUpdate = true; } };
+}
+// 공 여러 개가 붙은 입자 무리. kind = NUC의 이름, d = 공 하나의 지름
+const fxNuc = (n, kind, d, o = {}) => fxPoints(n, o.color ?? 0xffffff, d, Object.assign({ crisp: true, gain: 1.05, nuc: kind }, o));
+// 두 가지가 섞인 입자 무리 (셋 중 하나는 둘째 것). 쓰는 법은 fxPoints와 같음
+function fxMix(n, cA, cB, size, o = {}) { return fxPair(fxPoints(n, cA, size, o), fxPoints(n, cB, size * (o.kB ?? 1), o)); }
+function fxPair(A, B) {
+  const n = A.n, pick = i => i % 3 === 2;
+  return { n, set(i, x, y, z, a = 1) { (pick(i) ? B : A).set(i, x, y, z, a); }, off(i) { A.off(i); B.off(i); }, done() { A.done(); B.done(); },
+    mt: { uniforms: { o: { set value(v) { A.mt.uniforms.o.value = v; B.mt.uniforms.o.value = v; }, get value() { return A.mt.uniforms.o.value; } } } } };
+}
+// 범례에 넣는 작은 그림: 공 여러 개가 붙은 입자를 같은 배치로 그림
+let ICN = 0;
+function nucIcon(kind, base, gain = 1) {
+  const N = NUC[kind], cols = [PAL.hp, PAL.n, PAL.e, base ? parseInt(String(base).replace('#', ''), 16) : 0xffffff], id = 'ni' + (ICN++), used = [...new Set(N.s.map(q => q[4]))];
+  const rgb = (c, k) => 'rgb(' + [c >> 16, c >> 8 & 255, c & 255].map(v => Math.round(Math.min(255, v * k * gain))).join(',') + ')';
+  const defs = used.map(ci => '<radialGradient id="' + id + ci + '" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="' + rgb(cols[ci], 1.35) + '"/><stop offset=".55" stop-color="' + rgb(cols[ci], 1) + '"/><stop offset="1" stop-color="' + rgb(cols[ci], .5) + '"/></radialGradient>').join('');
+  const cs = [...N.s].sort((p, q) => p[2] - q[2]).map(q => '<circle cx="' + q[0] + '" cy="' + (-q[1]) + '" r="' + q[3] + '" fill="url(#' + id + q[4] + ')"/>').join('');
+  return '<svg viewBox="-1.04 -1.04 2.08 2.08" aria-hidden="true"><defs>' + defs + '</defs>' + cs + '</svg>';
+}
+// 밝은 마디가 흘러가는 선 재질 (n = 마디 수, sp = 속도, a = 전체 불투명도)
+function flowMat(color, o = {}) {
+  const mt = new THREE.ShaderMaterial({
+    uniforms: { c: { value: new THREE.Color(color) }, t: { value: 0 }, n: { value: o.n ?? 6 }, sp: { value: o.sp ?? 0.4 }, a: { value: o.a ?? 1 }, b: { value: o.base ?? 0.25 } },
+    vertexShader: 'varying float u; void main(){ u = uv.x; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: 'uniform vec3 c; uniform float t; uniform float n; uniform float sp; uniform float a; uniform float b; varying float u; void main(){ float d = fract(u*n - t*sp); d = d*d*d; gl_FragColor = vec4(c*(.55+1.7*d), a*(b + (1.-b)*d)); }',
+    transparent: true, blending: o.add === false ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false
+  });
+  FLOWS.push(mt); return mt;
+}
+// 가는 관 여러 가닥을 한 덩어리로. list = [[점들, 닫힘 여부], ...]
+function fxTubes(list, r, mt, parent) {
+  const gs = list.map(([pts, closed]) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, !!closed, 'catmullrom', 0.5), pts.length * 3, r, 5, !!closed));
+  const me = new THREE.Mesh(gs.length === 1 ? gs[0] : mergeGeometries(gs), mt); me.frustumCulled = false; me.renderOrder = 4; (parent || FX).add(me); return me;
+}
+// 이름표: p = 위치(또는 시각 → 위치 함수), off = 글 상자를 띄울 화면 거리 [dx, dy], show = 시각 → 보일지
+function label(text, p, o = {}) { LABELS.push({ text, p: typeof p === 'function' ? p : v3(p).clone(), off: o.off || [0, -44], show: o.show }); }
+
+// ---------- 시작: 병합, 화면, 선택, 재생 ----------
+function start(cfg) {
+  bake();
+  const pick = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const mt = o.material; o.castShadow = !(mt.transparent || mt.userData.noShadow); o.receiveShadow = !mt.userData.noRecv;
+    if (o.userData.live) o.renderOrder = mt.userData.order || 0;
+    if (mt.isMeshStandardMaterial && !mt.userData.envSet) { mt.envMapIntensity = mt.metalness > 0.5 ? (cfg.envMetal ?? 1.3) : (cfg.envDiffuse ?? 0.6); mt.userData.envSet = 1; }
+    let p = o.parent; while (p && !p.userData.part) p = p.parent;
+    if (p) { o.userData.pg = p; pick.push(o); }
+  });
+  renderer.toneMappingExposure = cfg.exposure ?? 1;
+  camera.fov = cfg.fov ?? 32; camera.position.set(cfg.cam[0], cfg.cam[1], cfg.cam[2]); controls.target.set(cfg.target[0], cfg.target[1], cfg.target[2]);
+  controls.minDistance = cfg.minD ?? 4; controls.maxDistance = cfg.maxD ?? 800; if (cfg.maxPolar) controls.maxPolarAngle = cfg.maxPolar;
+
+  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  // 틈새 음영 (AO): 투명체, 플라즈마, 입자는 계산에서 뺌
+  const ao = cfg.ao || {}, gtao = new GTAOPass(scene, camera, 4, 4);
+  gtao.updateGtaoMaterial({ radius: ao.radius ?? 1.6, distanceExponent: 1.4, thickness: 1.2, scale: ao.scale ?? 1.15, samples: 14, distanceFallOff: 1, screenSpaceRadius: false });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  const noAO = []; root.traverse(o => { if (o.isMesh && (o.material.transparent || o.material.userData.noAO)) noAO.push(o); });
+  const aoRender = gtao.render.bind(gtao);
+  gtao.render = (...a) => { const vs = noAO.map(o => o.visible); for (const o of noAO) o.visible = false; FX.visible = false; aoRender(...a); noAO.forEach((o, i) => { o.visible = vs[i]; }); FX.visible = true; };
+  composer.addPass(gtao);
+  const b = cfg.bloom || [0.5, 0.5, 1.1];
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), b[0], b[1], b[2]));
+  composer.addPass(new OutputPass());
+  let dirty = true, lite = false, moving = false, idleT = 0, slow = 0, basePR = 1, playing = false;
+  function setPR(pr) { renderer.setPixelRatio(pr); composer.setPixelRatio(pr); const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); }
+  function resize() {
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; basePR = TEST ? 1 : Math.min(devicePixelRatio || 1, 2);
+    setPR(lite && playing ? Math.min(basePR, 1) : basePR); camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true;
+  }
+  resize(); addEventListener('resize', resize);
+  // 느린 기기에서는 움직이는 동안만 가볍게 그리고, 멈추면 다시 곱게 그림
+  controls.addEventListener('change', () => {
+    dirty = true; moving = true; clearTimeout(idleT);
+    idleT = setTimeout(() => { moving = false; if (lite && !playing) { gtao.enabled = true; setPR(basePR); dirty = true; } }, 180);
+  });
+
+  // 강조
+  const HLC = new THREE.Color(cfg.hl ?? 0x66d9ff), hlCache = new Map();
+  function hlMat(m, lv) {
+    if (!m.isMeshStandardMaterial) return m;
+    const key = m.uuid + lv; let h = hlCache.get(key);
+    if (!h) {
+      h = cloneM(m);
+      h.emissive = m.emissive.clone().multiplyScalar(m.emissiveIntensity).add(HLC.clone().multiplyScalar(lv === 2 ? 0.2 : 0.1)); h.emissiveIntensity = 1;
+      h.color = m.color.clone().lerp(HLC, lv === 2 ? 0.24 : 0.12); hlCache.set(key, h);
+    }
+    return h;
+  }
+  const paint = (g, lv) => g && g.traverse(o => { if (o.isMesh) { o.userData.base ??= o.material; o.material = lv ? hlMat(o.userData.base, lv) : o.userData.base; } });
+  let hover = null, sel = null;
+  function repaint(oh, os) { paint(oh, 0); paint(os, 0); paint(sel, 2); if (hover !== sel) paint(hover, 1); dirty = true; }
+
+  const tip = document.getElementById('tip'), card = document.getElementById('card');
+  const elSys = document.getElementById('sys'), elNm = document.getElementById('nm'), elDs = document.getElementById('ds');
+  let px = 0, py = 0, needPick = false, down = null;
+  function setHover(g) {
+    if (g !== hover) { const oh = hover; hover = g; repaint(oh, null); }
+    if (g && g !== sel) { tip.textContent = g.userData.part.name; tip.hidden = false; const w = tip.offsetWidth; tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, px + 16)) + 'px'; tip.style.top = Math.max(8, py - 34) + 'px'; }
+    else tip.hidden = true;
+    canvas.style.cursor = g ? 'pointer' : '';
+  }
+  function select(g) {
+    const os = sel; sel = g; repaint(null, os);
+    if (g) { const q = g.userData.part; elSys.textContent = q.sys; elNm.textContent = q.name; elDs.textContent = q.desc; card.hidden = false; tip.hidden = true; }
+    else card.hidden = true;
+  }
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  function pickAt() {
+    const r = canvas.getBoundingClientRect(); ndc.set((px - r.left) / r.width * 2 - 1, -(py - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hits = ray.intersectObjects(pick, false);
+    for (let i = 0; i < hits.length; i++) {
+      const base = hits[i].object.userData.base || hits[i].object.material;
+      if (!base.userData.thru) return hits[i].object.userData.pg;
+      let j = i + 1; while (j < hits.length && (hits[j].object.userData.base || hits[j].object.material).userData.thru) j++;
+      if (j < hits.length && (hits[j].object.userData.base || hits[j].object.material).userData.inner) return hits[j].object.userData.pg;
+      return hits[i].object.userData.pg;
+    }
+    return null;
+  }
+  canvas.addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; if (e.pointerType !== 'touch' && !e.buttons) needPick = true; });
+  canvas.addEventListener('pointerleave', () => setHover(null));
+  canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  canvas.addEventListener('pointerup', e => { if (!down) return; const d = Math.hypot(e.clientX - down[0], e.clientY - down[1]); down = null; if (d < 6) { px = e.clientX; py = e.clientY; select(pickAt()); } });
+  document.getElementById('x').addEventListener('click', () => select(null));
+  addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
+
+  // 재생: T = 한 바퀴 안의 시각, FT = 계속 흐르는 시각
+  let T = cfg.t0 ?? 0, FT = 0, curPh = -2;
+  const phases = cfg.phases || [], elPh = document.getElementById('ph'), elPP = document.getElementById('pp'), elLg = document.getElementById('lg');
+  function step(t) {
+    T = t; for (const m of FLOWS) m.uniforms.t.value = FT; for (const m of PTS) if (m.uniforms.tm) m.uniforms.tm.value = FT; if (cfg.tick) cfg.tick(T, FT);
+    let k = -1; phases.forEach((p, i) => { if (T >= p.t) k = i; });
+    if (k !== curPh) { curPh = k; phBtns.forEach((bt, i) => { if (i === k) bt.setAttribute('aria-current', 'step'); else bt.removeAttribute('aria-current'); }); }
+  }
+  const phBtns = phases.map(p => { const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = p.name; bt.addEventListener('click', () => { step(p.t + 0.02); dirty = true; }); elPh.appendChild(bt); return bt; });
+  if (phases.length) elPh.hidden = false;
+  if (cfg.legend) {
+    for (const q of cfg.legend) {
+      const li = document.createElement('li');
+      if (q.nuc) { li.innerHTML = nucIcon(q.nuc, q.c, q.gain); li.append(q.t); }
+      else { const i = document.createElement('i'); i.style.backgroundColor = q.c; if (q.line) i.className = 'ln'; if (q.sz) i.style.cssText += 'width:' + q.sz + 'px;height:' + q.sz + 'px;margin:0 ' + (10 + (12 - q.sz) / 2) + 'px 0 ' + (2 + (12 - q.sz) / 2) + 'px'; li.append(i, q.t); }
+      elLg.appendChild(li);
+    }
+    elLg.hidden = false;
+  }
+  function setPlay(v) { playing = v; elPP.setAttribute('aria-label', v ? '멈춤' : '재생'); elPP.dataset.on = v ? '1' : '0'; if (!v && lite) { gtao.enabled = true; setPR(basePR); } dirty = true; }
+  if (cfg.tick) { elPP.hidden = false; elPP.addEventListener('click', () => setPlay(!playing)); setPlay(!TEST && !matchMedia('(prefers-reduced-motion: reduce)').matches); }
+
+  // 이름표
+  const lbBox = document.getElementById('lbs'), pv = new THREE.Vector3(), v2 = new THREE.Vector2();
+  const lbEls = LABELS.map(L => {
+    const e = document.createElement('div'), dx = L.off[0], dy = L.off[1]; e.className = 'lb'; e.hidden = true; e.innerHTML = '<i></i><b></b><span></span>';
+    e.children[1].style.cssText = 'width:' + Math.hypot(dx, dy) + 'px;transform:rotate(' + Math.atan2(dy, dx) + 'rad)'; e.children[2].style.cssText = 'left:' + dx + 'px;top:' + dy + 'px'; e.children[2].textContent = L.text;
+    lbBox.appendChild(e); return e;
+  });
+  function placeLabels() {
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+    LABELS.forEach((L, i) => {
+      const e = lbEls[i];
+      if (L.show && !L.show(T)) { e.hidden = true; return; }
+      pv.copy(typeof L.p === 'function' ? L.p(T) : L.p).project(camera);
+      if (pv.z > 1 || Math.abs(pv.x) > 1.02 || Math.abs(pv.y) > 1.02) { e.hidden = true; return; }
+      e.hidden = false; e.style.transform = 'translate(' + ((pv.x + 1) / 2 * w).toFixed(1) + 'px,' + ((1 - pv.y) / 2 * h).toFixed(1) + 'px)';
+    });
+  }
+  function draw() {
+    const k = renderer.getDrawingBufferSize(v2).y / (2 * Math.tan(camera.fov * D2R / 2)); for (const m of PTS) m.uniforms.k.value = k;
+    renderer.info.reset(); composer.render(); placeLabels();
+  }
+
+  renderer.info.autoReset = false;
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  step(T);
+  if (TEST) {
+    window.__time = t => { FT = t; step(t); };
+    window.__shot = (p, t, fov) => {
+      camera.position.set(p[0], p[1], p[2]); controls.target.set(t[0], t[1], t[2]); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      controls.update(); draw();
+      return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, parts: pick.length };
+    };
+    window.__sel = name => { const o = pick.find(q => q.userData.pg.userData.part.name === name); select(o ? o.userData.pg : null); draw(); return !!o; };
+    window.__names = () => [...new Set(pick.map(q => q.userData.pg.userData.part.sys + ' / ' + q.userData.pg.userData.part.name))];
+    window.__dbg = { scene, root, camera, THREE };
+    window.__ready = true; return;
+  }
+  let last = 0, prev = 0;
+  (function frame(t) {
+    requestAnimationFrame(frame); controls.update();
+    const dt = Math.min(0.05, Math.max(0, (t - prev) / 1000)); prev = t;
+    if (playing) { FT += dt; let nt = T + dt; if (cfg.dur && nt >= cfg.dur) nt -= cfg.dur; step(nt); dirty = true; }
+    if (needPick) { needPick = false; setHover(pickAt()); }
+    if (!dirty) { last = 0; return; }
+    const busy = moving || playing;
+    if (busy && last) { slow = slow * 0.9 + (t - last) * 0.1; if (!lite && slow > 34) lite = true; }
+    last = t;
+    if (lite && busy && gtao.enabled) { gtao.enabled = false; setPR(Math.min(basePR, 1)); }
+    dirty = false; draw();
+  })(0);
+}
+
+// ===== 궤도 p-B11 핵융합 발전소 (빔 구동 FRC + 직접 에너지 변환) =====
+const SUN = V(-0.48, 0.74, 0.6).normalize();
+const R = rng(5);
+const OPEN = CUTX || [30, 150];                        // 속이 보이도록 잘라 낸 구간 (위쪽)
+const KY = -6.5, KT = -5.2, KB = -7.8;         // 용골 트러스 중심, 윗면, 아랫면
+const D = 3.5;                                 // 형성부 길이: 양 끝 조립체를 이만큼 바깥으로 밀어 놓음
+
+// ---------- 우주, 빛 ----------
+{
+  const [su, sv] = dirToUV(SUN);
+  scene.background = equirect((g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#04060b'); gr.addColorStop(0.6, '#060a12'); gr.addColorStop(1, '#0c1626');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  const cl = tnoise(9, 9, 31), cl2 = tnoise(23, 23, 32);
+  envHDR((x, y, z) => {                                   // 넓은 밝기 범위: 작은 태양, 아래쪽의 푸른 행성 반사광
+    const d = x * SUN.x + y * SUN.y + z * SUN.z, s = d > 0.99756 ? 18 : Math.exp((d - 1) * 70) * 2.4;
+    let r = 0.04 + s, g = 0.045 + s * 0.97, b = 0.06 + s * 0.9;
+    if (y < 0.06) { const t = sstep(0.06, -0.3, y), u = Math.atan2(z, x) / (2 * PI) + 0.5, n = 0.55 + 0.6 * cl(u, y * 2) + 0.3 * cl2(u, y * 2), lm = Math.exp(-Math.pow((y + 0.03) / 0.05, 2)); r += 0.42 * t * n + 0.5 * lm; g += 0.55 * t * n + 0.7 * lm; b += 0.8 * t * n + 1.05 * lm; }
+    if (y > 0.55) { const t = sstep(0.55, 0.9, y) * 0.22; r += t; g += t; b += t * 1.05; }
+    return [r, g, b];
+  });
+  sunLight(SUN, 2.7, 0xfffaf2, 95, [0, -6, 0]);
+  scene.add(new THREE.HemisphereLight(0xb4c4e0, 0x3a4a68, 0.42));
+  { const f = new THREE.DirectionalLight(0x9db6e8, 0.6); f.position.set(60, -50, -20); scene.add(f); }
+  for (const [x, y, z] of [[-8.2, -2.6, -3.6], [8.2, -2.6, -3.6], [-24, -2.6, -3.4], [24, -2.6, 3.4]]) { const l = new THREE.PointLight(0xfff0d8, 12, 15, 2); l.position.set(x, y, z); scene.add(l); }
+  const n = 2600, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const u = R() * 2 - 1, a = R() * PI * 2, s = Math.sqrt(1 - u * u), b = 0.35 + R() * R() * 0.65, t = R(); pos.set([Math.cos(a) * s * 4000, u * 4000, Math.sin(a) * s * 4000], i * 3); col.set([b * (0.85 + t * 0.15), b * 0.92, b * (1 - t * 0.15)], i * 3); }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false })));
+}
+
+// ---------- 재질 ----------
+const m = {
+  ss: mat(0xa9afb5, 0.36, 1), steel: mat(0x9299a1, 0.44, 0.9), alu: mat(0xbcc1c6, 0.38, 0.95), white: mat(0xdfe2de, 0.5, 0.05), panel: mat(0xd3d8db, 0.5, 0.25), hull: det(mat(0xe3e5e1, 0.48, 0.1), 'plate'), g10: mat(0x767b55, 0.55, 0),
+  wrap: det(mat(0x23262b, 0.5, 0.3), 'weave'), black: mat(0x14161a, 0.7, 0.1), copper: mat(0xdc8d57, 0.36, 0.8), brass: mat(0xcfab58, 0.32, 0.95), ceramic: mat(0xf4f1e9, 0.2, 0),
+  tung: det(mat(0x4c5058, 0.42, 0.9), 'plate', { s: 0.22, n: 0.8 }), mirror: mat(0xf2f5f8, 0.2, 1), mli: det(mat(0xd9a43c, 0.28, 0.95), 'mli'), mliS: det(mat(0xc9ced4, 0.26, 0.95), 'mli'), mliK: det(mat(0x2b2d31, 0.5, 0.5), 'mli', { n: 1.1 }),
+  blue: mat(0x2f466c, 0.45, 0.5), red: mat(0xa93a30, 0.5, 0.3), orange: mat(0xd0752f, 0.5, 0.25), yellow: mat(0xc9a52c, 0.5, 0.25), green: mat(0x4b8a62, 0.5, 0.25),
+  hot: mat(0xb8442f, 0.4, 0.5), cold: mat(0x3568b4, 0.4, 0.5), h2: mat(0xcfa522, 0.4, 0.5), b11: mat(0x4f9a66, 0.4, 0.5), he: mat(0x3a9ab8, 0.4, 0.5),
+  cableK: mat(0x1c1e22, 0.55, 0.1), cableR: mat(0xb23a22, 0.55, 0.1), cap: mat(0xa9b5c3, 0.48, 0.35),
+  window: mat(0xcfd8e0, 0.12, 0.3, { emissive: 0xffd29a, emissiveIntensity: 0.85 }), lamp: mat(0xff5a3a, 0.4, 0, { emissive: 0xff4422, emissiveIntensity: 2.2 }),
+  laserG: mat(0x40ff60, 0.4, 0, { emissive: 0x30ff50, emissiveIntensity: 5 }), laserR: mat(0xff3030, 0.4, 0, { emissive: 0xff2020, emissiveIntensity: 5 }),
+  lens: mat(0x9ad4ff, 0.05, 0.3, { emissive: 0x4aa8ff, emissiveIntensity: 0.9 }),
+  quartz: mat(0xdaf0f8, 0.05, 0, { transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+};
+m.quartz.userData = { thru: true, order: 3 };
+m.laserG.userData.noShadow = m.laserR.userData.noShadow = true;
+const stripes = (a, b, n) => canvasTex(256, (g, s) => { g.fillStyle = a; g.fillRect(0, 0, s, s); g.fillStyle = b; const q = s / n; for (let i = 0; i < n; i++) g.fillRect(i * q + q * 0.4, 0, q * 0.2, s); });
+// 방열판: 열관(밝은 줄) 16가닥, 이음매, 얼룩
+const hotTex = canvasTex(512, (g, s) => {
+  const rr = rng(9); g.fillStyle = '#a3260c'; g.fillRect(0, 0, s, s);
+  for (let k = 0; k < 90; k++) { g.fillStyle = `rgba(${rr() > 0.5 ? '255,120,60' : '60,10,0'},${0.05 + rr() * 0.1})`; g.fillRect(rr() * s, rr() * s, 20 + rr() * 90, 20 + rr() * 90); }
+  for (let i = 0; i < 16; i++) { const x = (i + 0.5) * s / 16, gr = g.createLinearGradient(x - 9, 0, x + 9, 0); gr.addColorStop(0, 'rgba(255,120,50,0)'); gr.addColorStop(0.5, 'rgba(255,176,110,1)'); gr.addColorStop(1, 'rgba(255,120,50,0)'); g.fillStyle = gr; g.fillRect(x - 9, 0, 18, s); }
+  g.fillStyle = 'rgba(30,6,2,.6)'; for (let j = 0; j < 5; j++) g.fillRect(0, j * s / 5 - 2, s, 4); for (let i = 0; i <= 4; i++) g.fillRect(i * s / 4 - 2, 0, 4, s);
+});
+m.radHot = [1.0, 0.68, 0.42].map(k => mat(0x2a1f1b, 0.6, 0.3, { emissive: 0xffffff, emissiveMap: hotTex, emissiveIntensity: k }));
+m.radCold = mat(0xffffff, 0.45, 0.2, { map: canvasTex(512, (g, s) => { g.fillStyle = '#dfe3e6'; g.fillRect(0, 0, s, s); g.fillStyle = '#b9c1c9'; for (let i = 0; i < 12; i++) g.fillRect((i + 0.5) * s / 12 - 4, 0, 8, s); g.fillStyle = '#8d97a3'; for (let j = 0; j <= 4; j++) g.fillRect(0, j * s / 4 - 2, s, 4); for (let i = 0; i <= 3; i++) g.fillRect(i * s / 3 - 2, 0, 4, s); }) });
+// 송전 안테나 면: 부배열 모듈마다 금빛 패치 소자 4×4
+m.tile = mat(0xffffff, 0.42, 0.45, { map: canvasTex(512, (g, s) => { g.fillStyle = '#20262f'; g.fillRect(0, 0, s, s); const n = 4, q = s / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { g.fillStyle = (i + j) % 2 ? '#39424f' : '#414b59'; g.fillRect(i * q + 4, j * q + 4, q - 8, q - 8); for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { const x = i * q + 14 + a * (q - 28) / 3.6, y = j * q + 14 + b * (q - 28) / 3.6; g.fillStyle = '#c7a24c'; g.fillRect(x, y, 15, 15); g.fillStyle = '#5b4a22'; g.fillRect(x + 6, y + 9, 3, 3); } g.fillStyle = '#aeb6c0'; g.fillRect(i * q + q / 2 - 3, j * q + 5, 6, 5); } }, [10, 10]) });
+m.solar = mat(0xffffff, 0.2, 0.55, { map: canvasTex(256, (g, s) => { g.fillStyle = '#0f1a3a'; g.fillRect(0, 0, s, s); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i * 3 + j) % 4 ? '#15285a' : '#182d66'; g.fillRect(i * 64 + 3, j * 64 + 3, 58, 58); g.fillStyle = '#7f93c4'; for (let k = 1; k < 3; k++) g.fillRect(i * 64 + 3, j * 64 + k * 21, 58, 1); } }, [2, 5]) });
+const mCore = plasmaMat(0xff6fd6, 3.4, 1.5), mHalo = plasmaMat(0x4fe0aa, 1.2, 0.3), mSol = plasmaMat(0xff8ad8, 0.7, 0.1);
+
+// 궤도 교체형 장비함: 냉각판 받침, 방열 살, 단열 덮개, 커넥터, 선외 활동 손잡이. c = 바닥 중심
+function oru(w, h, d, c, band, o = {}) {
+  G(() => {
+    box(w + 0.24, 0.06, d + 0.24, m.alu, [0, 0.03, 0]); for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.035, 0.05, K.bolt, [sx * (w / 2 + 0.06), 0.08, sz * (d / 2 + 0.06)], null, { seg: 6 });
+    box(w, h, d, o.m || m.panel, [0, h / 2 + 0.06, 0]); box(w + 0.02, 0.1, d + 0.02, band, [0, h * 0.84, 0]);
+    if (!o.nofin) { const n = Math.round(w / 0.17); for (let k = 0; k < n; k++) for (const e of [-1, 1]) box(0.035, h * 0.62, 0.08, m.alu, [-w / 2 + (k + 0.5) * w / n, h * 0.38 + 0.06, e * (d / 2 + 0.03)]); }
+    if (!o.notop) box(w - 0.14, 0.035, d - 0.14, o.top || m.mli, [0, h + 0.075, 0]);
+    for (const e of [-1, 1]) { box(0.03, h * 0.5, d * 0.62, K.black, [e * (w / 2 + 0.012), h * 0.42, 0]); for (let k = 0; k < 4; k++) cylX(0.045, 0.09, K.bolt, [e * (w / 2 + 0.05), h * 0.42 + ((k >> 1) - 0.5) * h * 0.22, ((k & 1) - 0.5) * d * 0.34], { seg: 8 }); }
+    if (!o.nohand) for (const e of [-1, 1]) { const z = e * (d / 2 - 0.14), a = w * 0.3; strut([-a, h + 0.06, z], [-a, h + 0.2, z], 0.014, K.eva, 5); strut([a, h + 0.06, z], [a, h + 0.2, z], 0.014, K.eva, 5); strut([-a, h + 0.2, z], [a, h + 0.2, z], 0.014, K.eva, 5); }
+    box(0.05, 0.03, 0.02, K.ledG, [-w / 2 + 0.12, h * 0.95, d / 2 + 0.012]); box(0.05, 0.03, 0.02, o.led || K.ledG, [-w / 2 + 0.22, h * 0.95, d / 2 + 0.012]);
+  }, { p: c });
+}
+const inOpen = (th, mg = 2) => { const d = (((th - OPEN[0] + mg) % 360) + 360) % 360; return d < OPEN[1] - OPEN[0] + 2 * mg; };
+const gone = th => !!DETAIL && inOpen(th, 4);          // 내부 모델에서 잘려 나간 쪽에 있는지
+// x축 둘레 볼트 고리 (잘라 낸 구간은 건너뜀), 용기 표면 포트
+function rim(x, R, n, br = 0.028, len = 0.22) { for (let k = 0; k < n; k++) { const th = (k + 0.5) / n * 360; if (inOpen(th)) continue; const [y, z] = cx(th, R); cylX(br, len, K.bolt, [x, y, z], { seg: 6 }); } }
+const vport = (x, th, R, r, len, kind, mt) => gone(th) ? null : radial(th, () => G(() => port(r, len, mt || m.ss, kind), { p: [0, R, 0] }), x);
+const loop = (x1, x2, ro, ri) => [[x1, ro], [x2, ro], [x2, ri], [x1, ri], [x1, ro]];
+const radial = (th, fn, x = 0) => G(fn, { p: [x, 0, 0], r: [PI / 2 - th * D2R, 0, 0] });   // 묶음의 +y를 방위각 th의 바깥 방향으로
+const cx = (th, r) => [r * Math.sin(th * D2R), r * Math.cos(th * D2R)];                     // [y, z]
+function grid(x, r, mt, n = 4) { tor(r, 0.035, mt, [x, 0, 0], 'x', { rs: 8 }); for (let k = -n; k <= n; k++) { const z = k * r / (n + 0.5), h = Math.sqrt(r * r - z * z); strut([x, -h, z], [x, h, z], 0.008, mt, 5); strut([x, z, -h], [x, z, h], 0.008, mt, 5); } }
+
+// =====================================================================
+//  가둠 장치 (중앙)
+// =====================================================================
+SYS('가둠 장치', () => {
+  P('진공 용기', '플라즈마를 가두는 중앙 스테인리스 용기입니다. 안쪽을 우주 공간보다 더 깨끗한 진공으로 유지합니다. 모델에서는 속이 보이도록 위쪽을 잘라 냈습니다.', () => {
+    const o = [[-9.2, 0.95], [-8.4, 0.95], [-7, 2.0], [7, 2.0], [8.4, 0.95], [9.2, 0.95]], i = [[9.2, 0.88], [8.4, 0.88], [7, 1.93], [-7, 1.93], [-8.4, 0.88], [-9.2, 0.88]];
+    lathe([...o, ...i, o[0]], DS(m.ss), { axis: 'x', seg: 72, open: OPEN });
+    for (const x of [-7, 7]) coil(x, 2.0, 2.14, 0.18, DS(m.ss), { axis: 'x', seg: 72, open: OPEN });
+  });
+  P('평형 자기장 코일', '용기 둘레에 고르게 놓여 축 방향 자기장을 만듭니다. 이 자기장이 FRC 플라즈마를 가운데에 붙잡아 둡니다.', () => {
+    for (const x of [-6.3, -4.5, -2.7, -0.9, 0.9, 2.7, 4.5, 6.3]) {
+      wcoil(x, 2.24, 2.64, 0.5, { seg: 72, clamps: 12, th0: 4 });
+      for (const th of [200, 270, 340]) if (!gone(th)) radial(th, () => box(0.3, 0.26, 0.3, m.alu, [0, 2.12, 0]), x);
+    }
+  });
+  P('거울 코일', '용기 양 끝의 자기장을 세게 조여 플라즈마가 축 방향으로 쉽게 새지 않게 합니다. 일부러 조금씩 흘려보낸 입자는 변환기로 갑니다.', () => {
+    for (const s of [-1, 1]) { wcoil(s * 8.8, 1.08, 1.95, 0.7, { seg: 56, n: 5, clamps: 10 }); for (const e of [-1, 1]) coil(s * 8.8 + e * 0.38, 1.06, 1.98, 0.05, m.g10, { axis: 'x', seg: 56, chamfer: 0 }); }
+  });
+  P('트림·새들 코일', '용기 겉에 붙은 말안장 모양 코일입니다. 플라즈마가 한쪽으로 쏠리거나 찌그러지면 작은 자기장을 더해 바로잡습니다.', () => {
+    const r = 2.1;
+    for (const s of [-1, 1]) for (const th of [0, 180, 270]) {
+      if (gone(th)) continue;
+      const pts = [], x1 = s * 3.25, x2 = s * 5.75, d = 18;
+      for (let a = -d; a <= d; a += 3) { const [y, z] = cx(th + a, r); pts.push(V(x1, y, z)); }
+      for (let a = d; a >= -d; a -= 3) { const [y, z] = cx(th + a, r); pts.push(V(x2, y, z)); }
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.2), 120, 0.07, 8, true), m.copper);
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => V(q.x + (Math.abs(q.x) > 4.5 ? -s : s) * 0.18, q.y * 1.006, q.z * 1.006)), true, 'catmullrom', 0.2), 120, 0.05, 8, true), m.copper);
+    }
+  });
+  P('FRC 플라즈마', '자기장이 안에서 스스로 닫힌 길쭉한 고리 모양 플라즈마입니다. 수소와 붕소-11이 여기서 만나 헬륨 원자핵 셋으로 바뀝니다(p + ¹¹B → 3α + 8.7 MeV). 발전에는 이온 온도 수억 도가 필요합니다.', () => {
+    sph(1, mCore, [0, 0, 0], { s: [4.9, 0.8, 0.8], seg: 40 }); sph(1, mHalo, [0, 0, 0], { s: [5.7, 1.2, 1.2], seg: 40 });
+  });
+  P('열린 자기력선 플라즈마 (배출류)', 'FRC 바깥의 열린 자기력선을 따라 양 끝으로 흘러나오는 입자 흐름입니다. 핵융합에서 생긴 알파 입자와 재가 이 길로 변환기까지 갑니다.', () => {
+    for (const s of [-1, 1]) G(() => lathe([[4.6, 0.62], [8.4, 0.5], [9.2 + D, 0.5], [10.2 + D, 0.7], [12.6 + D, 1.25], [14.0 + D, 1.3], [16.6 + D, 1.1], [19.6 + D, 0.85], [32.6 + D, 0.8]], mSol, { axis: 'x', seg: 40 }), { s: [s, 1, 1] });
+  });
+});
+for (const [x, i, c, d] of [[-3, 9, 0xff62cf, 5], [0, 11, 0xff62cf, 5], [3, 9, 0xff62cf, 5]]) { const l = new THREE.PointLight(c, i, d, 1.8); l.position.set(x, 0, 0); scene.add(l); }
+
+SYS('복사·열 계통', () => {
+  P('X선 흡수 제1벽 (텅스텐)', 'p-B11 플라즈마는 출력의 큰 몫을 X선(제동복사)으로 내놓습니다. 두꺼운 텅스텐 벽이 이 X선을 받아 열로 바꿉니다. 전기를 띠지 않은 X선은 직접 변환기로 잡을 수 없습니다.', () => {
+    lathe(loop(-6.8, 6.8, 1.86, 1.8), DS(m.tung), { axis: 'x', seg: 72, open: [OPEN[0] + 8, OPEN[1] - 8] });
+    for (let x = -6; x <= 6; x += 1.5) coil(x, 1.86, 1.868, 0.04, DS(m.wrap), { axis: 'x', seg: 72, open: [OPEN[0] + 8, OPEN[1] - 8], chamfer: 0, cap: false });
+  });
+  P('싱크로트론 반사 벽', '거울처럼 매끈한 안쪽 벽입니다. 전자가 자기장 속에서 내는 싱크로트론 복사를 되돌려 보내 플라즈마가 다시 흡수하게 합니다. 순출력에는 반사율 90% 이상이 필요하다는 계산이 있습니다.', () => {
+    lathe(loop(-6.7, 6.7, 1.76, 1.74), DS(m.mirror), { axis: 'x', seg: 72, open: [OPEN[0] + 16, OPEN[1] - 16] });
+  });
+  P('제1벽 냉각 채널', '텅스텐 벽 뒤를 지나는 냉각재 관입니다. X선이 남긴 열을 실어 열기관으로 보냅니다.', () => {
+    for (let t = 34; t < 394; t += 8) { const a = t % 360; if (inOpen(a, -8)) continue; const [y, z] = cx(a, 1.895); cylX(0.025, 13.4, (t / 8 | 0) % 2 ? m.cold : m.hot, [0, y, z], { seg: 6 }); }
+    for (const s of [-1, 1]) coil(s * 6.75, 1.87, 1.92, 0.09, DS(s > 0 ? m.hot : m.cold), { axis: 'x', seg: 72, open: [OPEN[0] + 8, OPEN[1] - 8], chamfer: 0 });
+  });
+});
+
+// =====================================================================
+//  가열 계통 (중성입자빔 8기 + 알파 채널링 RF)
+// =====================================================================
+const INJ = [];
+for (const sx of [-1, 1]) for (const th of [0, -50, 180, 230]) { const t = th * D2R, c = Math.cos(18 * D2R); INJ.push({ p: V(sx * 1.8, 2.0 * Math.sin(t), 2.0 * Math.cos(t)), d: V(sx * Math.sin(18 * D2R), c * Math.sin(t), c * Math.cos(t)), sx, th }); }
+const each = fn => INJ.forEach(j => { if (!gone(j.th)) G(() => fn(j), { p: j.p, dir: j.d }); });
+SYS('가열 계통 (중성입자빔)', () => {
+  P('빔 덕트', '중성입자빔이 용기 안으로 들어가는 통로입니다. 빔이 벽을 스치지 않도록 정밀하게 맞춥니다.', () => each(() => {
+    lathe([[-0.12, 0.34], [2.2, 0.56]], m.ss, { seg: 28 }); flange(0.2, 0.36, 0.5, 0.08, m.ss, 12); flange(2.2, 0.56, 0.74, 0.1, m.ss, 16);
+    for (let k = 0; k < 5; k++) coil(0.5 + k * 0.11, 0.4, 0.47, 0.05, m.steel, { chamfer: 0 });
+    box(1.15, 0.24, 0.95, m.steel, [0.12, 1.3, 0]); cylX(0.1, 0.5, m.wrap, [0.9, 1.3, 0]);
+  }));
+  P('잔류 이온 편향 자석·이온 덤프', '중성화되지 못하고 남은 이온을 자석으로 휘어 냉각판에 버립니다. 전기를 띤 입자는 원자로의 자기장에 튕겨 나가 플라즈마에 닿지 못합니다.', () => each(() => {
+    cyl(0.95, 1.7, m.white, [0, 3.05, 0]); for (const y of [2.25, 3.85]) cyl(1.02, 0.1, m.ss, [0, y, 0]);
+    for (const e of [-1, 1]) { box(0.5, 1.0, 1.5, m.blue, [e * 1.2, 3.05, 0]); box(1.0, 1.0, 0.24, m.blue, [e * 0.72, 3.05, e * 0.87]); }
+    box(0.6, 0.8, 0.7, m.tung, [0, 3.05, -1.25]); for (const dy of [-0.25, 0.25]) { cylZ(0.04, 0.4, m.cold, [0.15, 3.05 + dy, -1.75], { seg: 6 }); cylZ(0.04, 0.4, m.hot, [-0.15, 3.05 + dy, -1.75], { seg: 6 }); }
+  }));
+  P('빔라인 극저온 펌프', '중성화에 쓰고 남은 기체를 얼려 붙잡아 빔 통로의 진공을 지킵니다.', () => each(() => {
+    cylZ(0.42, 0.9, m.white, [0, 3.05, 1.4]); cylZ(0.5, 0.06, m.ss, [0, 3.05, 0.98]); cylZ(0.14, 0.4, m.wrap, [0, 3.05, 2.05]); box(0.26, 0.26, 0.2, m.wrap, [0, 3.05, 2.3]);
+  }));
+  P('중성화 셀', '수소 기체가 든 관입니다. 빠르게 달리는 수소 음이온이 기체 분자와 부딪혀 여분의 전자를 잃고 중성 원자가 됩니다. 중성이어야 자기장을 뚫고 플라즈마 속까지 들어갑니다. 기체 방식은 많아야 약 58%만 중성이 되고, 플라즈마 방식(약 80%)과 레이저 방식(약 90%)이 연구되고 있습니다.', () => each(() => {
+    cyl(0.58, 1.1, m.ss, [0, 4.45, 0]); for (const y of [3.95, 4.95]) flange(y, 0.58, 0.78, 0.08, m.ss, 14); cyl(0.03, 0.5, m.h2, [0.62, 4.45, 0], [0, 0, 0.5], { seg: 6 }); box(0.2, 0.16, 0.16, m.blue, [0.76, 4.62, 0]);
+  }));
+  P('빔 가속 그리드', '구멍이 촘촘히 뚫린 전극판 여러 장입니다. 판 사이의 고전압으로 수소 음이온을 끌어내 가속합니다. 큰 전압은 한 번에 걸면 불꽃이 튀므로 여러 단(한 단에 약 165 kV)으로 나눕니다. C-2W는 15~40 keV였고, p-B11 반응에는 수백 keV가 필요합니다.', () => each(() => {
+    for (let k = 0; k < 5; k++) { cyl(0.8, 0.05, m.brass, [0, 5.06 + k * 0.1275, 0]); if (k < 4) cyl(0.7, 0.078, m.ceramic, [0, 5.12375 + k * 0.1275, 0]); }
+    for (let k = 0; k < 6; k++) { const a = k * PI / 3; cyl(0.03, 0.66, m.ceramic, [Math.cos(a) * 0.88, 5.32, Math.sin(a) * 0.88], null, { seg: 6 }); }
+  }));
+  P('이온원', '수소 기체를 플라즈마로 만들고, 세슘을 입힌 판에서 수소 음이온(H⁻)을 만들어 내보냅니다. 수백 keV로 가속해도 중성 원자로 잘 바뀌는 것이 음이온을 쓰는 까닭입니다. 둘레의 자석은 플라즈마를 벽에서 떼어 놓습니다.', () => each(() => {
+    cyl(0.62, 0.9, m.ss, [0, 6.12, 0]); cyl(0.68, 0.07, m.ss, [0, 6.6, 0]);
+    for (let k = 0; k < 12; k++) { const a = k * PI / 6; box(0.09, 0.76, 0.12, k % 2 ? m.red : m.blue, [Math.cos(a) * 0.66, 6.12, Math.sin(a) * 0.66], [0, -a, 0]); }
+    cyl(0.26, 0.42, m.ceramic, [0, 6.85, 0]); for (let k = 0; k < 6; k++) tor(0.285, 0.018, m.copper, [0, 6.69 + k * 0.066, 0], 'y', { rs: 6, seg: 24 }); cyl(0.29, 0.05, m.ss, [0, 7.085, 0]);   // RF 구동부
+    cyl(0.05, 0.25, m.h2, [0.4, 6.74, 0], null, { seg: 6 }); box(0.3, 0.2, 0.3, m.wrap, [-0.5, 6.72, 0.25]);
+  }));
+  P('빔 고전압 전원', '이온원과 가속 그리드에 고전압을 대는 전원입니다. 재순환 전력의 가장 큰 몫이 여기로 들어갑니다.', () => {
+    for (const s of [-1, 1]) {
+      const x = s * 4.3; oru(2.4, 1.4, 1.7, [x, KT, 0], m.orange, { nofin: 1 });
+      for (const e of [-1, 1]) { for (const dx of [-0.7, 0.7]) { G(() => bushing(0.5, 0.1, 4, m.ceramic), { p: [x + dx, KT + 0.9, e * 0.85], r: [e * PI / 2, 0, 0] }); tor(0.16, 0.035, m.alu, [x + dx, KT + 0.9, e * 1.4], 'z', { rs: 8, seg: 16 }); } }
+    }
+    INJ.forEach(j => { const tip = j.p.clone().addScaledVector(j.d, 7.11), e = Math.sign(tip.z) || 1, x = j.sx * 4.3 + (j.th === 0 || j.th === 180 ? 0.7 : -0.7), a = V(x, KT + 0.9, e * 1.45); cable3(a, V(x, KT + 0.9, e * 3.2), tip.clone().addScaledVector(j.d, 1.6), tip, 0.05, m.cableR, 28); });
+  });
+  P('RF 안테나 (알파 채널링)', '용기 안쪽 바닥에 붙은 고주파 안테나입니다. 알맞은 파동을 걸어 알파 입자의 에너지를 전자 대신 연료 이온에게 넘겨주려는 장치입니다. 아직 이론 단계의 기술입니다.', () => {
+    for (const s of [-1, 1]) radial(270, () => {
+      box(1.7, 0.08, 1.3, m.steel, [0, 1.7, 0]); for (const dz of [-0.62, 0.62]) box(1.7, 0.16, 0.06, m.steel, [0, 1.62, dz]); for (const dx of [-0.82, 0.82]) box(0.06, 0.16, 1.3, m.steel, [dx, 1.62, 0]);
+      for (let k = 0; k < 4; k++) box(0.22, 0.03, 1.1, m.copper, [-0.6 + k * 0.4, 1.6, 0]);
+      for (let k = 0; k < 9; k++) cylX(0.012, 1.64, m.brass, [0, 1.54, -0.52 + k * 0.13], { seg: 5 });
+      cyl(0.09, 1.2, m.brass, [0, 2.3, 0], null, { seg: 10 }); cyl(0.16, 0.06, m.ss, [0, 2.03, 0]);
+    }, s * 3.6);
+  });
+  P('RF 발생기·전송선', '알파 채널링에 쓸 고주파를 만들어 동축 전송선으로 안테나에 보냅니다.', () => {
+    oru(2.0, 1.3, 1.6, [0, KT, 0], m.blue);
+    for (const s of [-1, 1]) pipe([[s * 0.8, KT + 1.35, 0], [s * 0.8, -3.4, 0], [s * 3.6, -3.4, 0], [s * 3.6, -2.9, 0]], 0.09, m.brass, { bend: 0.3 });
+  });
+});
+
+// =====================================================================
+//  양 끝: 다이버터, 직접 에너지 변환기 (거울상 두 벌)
+// =====================================================================
+// 역사이클로트론 변환기(ICC): 4분할 전극의 방위각 구간, 잘라 낸 구간을 뺀 나머지 호
+const QUAD = [[3, 87], [93, 177], [183, 267], [273, 357]], QMID = [15, 165, 210, 330];
+const arcsKept = (a, b) => { const out = []; let st = null; for (let t = a; t <= b; t++) { const g = inOpen(t, 0); if (!g && st === null) st = t; if ((g || t === b) && st !== null) { const e = g ? t - 1 : t; if (e - st >= 2) out.push([st, e]); st = null; } } return out; };
+// 축 둘레의 가는 고리 (내부 모델에서는 잘라 낸 구간만큼 끊음)
+const hoop = (R, r, mt, x, seg = 48) => { if (!DETAIL) return tor(R, r, mt, [x, 0, 0], 'x', { rs: 6, seg }); const pts = []; for (let i = 0; i <= 6; i++) { const q = i * PI / 3; pts.push([x + r * Math.cos(q), R + r * Math.sin(q)]); } lathe(pts, mt, { axis: 'x', seg }); };
+for (const s of (DETAIL && DETAIL.one ? [1] : [1, -1])) G(() => {
+  SYS('가둠 장치', () => {
+    const F0 = 9.2 - D;
+    P('형성부 석영관', '처음 플라즈마를 만드는 구간의 절연 진공관입니다. 펄스 자기장이 벽을 통과해야 해서 금속이 아닌 석영으로 만듭니다.', () => {
+      lathe([[F0, 0.95], [9.2, 0.95]], m.quartz, { axis: 'x', seg: 40 }); flange(F0 + 0.08, 0.96, 1.2, 0.14, m.ss, 16, { axis: 'x' }); flange(9.12, 0.96, 1.2, 0.14, m.ss, 16, { axis: 'x' });
+    });
+    P('FRC 형성 코일 (세타 핀치)', '자기장을 순간적으로 뒤집어 작은 FRC 플라즈마 덩어리를 만들고 중앙 용기로 쏘아 넣습니다. 양쪽에서 온 두 덩어리가 합쳐져 첫 플라즈마가 됩니다. 2025년 Norm 실험은 빔만으로도 FRC를 만들었지만, 이 설계는 확실한 시동을 위해 형성부를 남겼습니다.', () => {
+      for (let k = 0; k < 4; k++) { const x = F0 + 0.62 + k * 0.78; wcoil(x, 1.06, 1.42, 0.52, { seg: 48, n: 3, clamps: 6, skip: th => th > 240 && th < 300 }); box(0.36, 0.3, 0.3, m.brass, [x, -1.5, 0]); cable3([x, -1.65, 0], [x, -2.6, 0], [F0 + 1.75 + (k - 1.5) * 0.3, KT + 2.4, 0.2], [F0 + 1.75 + (k - 1.5) * 0.3, KT + 1.25, 0.2], 0.04, k % 2 ? m.cableR : m.cableK, 20); }
+    });
+    P('형성부 펄스 전원', '형성 코일에 짧고 강한 전류를 보내는 커패시터 묶음입니다. 시동할 때만 씁니다.', () => {
+      oru(2.2, 1.2, 1.7, [F0 + 1.75, KT, 0], m.orange, { nofin: 1 }); for (let k = 0; k < 5; k++) for (const e of [-1, 1]) { box(0.34, 0.8, 0.07, m.cap, [F0 + 0.95 + k * 0.4, KT + 0.55, e * 0.89]); for (const dx of [-0.08, 0.08]) cyl(0.025, 0.06, K.brass, [F0 + 0.95 + k * 0.4 + dx, KT + 0.98, e * 0.89], null, { seg: 6 }); }
+    });
+    P('다이버터 용기', '용기에서 흘러나온 입자 흐름이 넓게 퍼지는 방입니다. 다 탄 재(헬륨)는 여기서 펌프로 빼고, 빠른 알파 입자는 변환기로 보냅니다.', () => {
+      const o = [[9.2, 0.95], [9.6, 2.2], [12.6, 2.2], [13.0, 1.5]], i = [[13.0, 1.44], [12.56, 2.14], [9.64, 2.14], [9.2, 0.89]];
+      lathe([...o, ...i, o[0]], DS(m.ss), { axis: 'x', seg: 64, open: OPEN });
+      for (const x of [9.62, 12.58]) coil(x, 2.2, 2.3, 0.12, DS(m.ss), { axis: 'x', seg: 64, open: OPEN });
+    });
+    P('끝단 바이어스 전극', '동심원 모양 전극에 전압을 걸어 플라즈마 가장자리의 회전을 다스립니다. C-2W는 이 방법으로 플라즈마를 안정시켰습니다.', () => {
+      for (let k = 0; k < 4; k++) { const r = 0.72 + k * 0.32; coil(10.3, r, r + 0.22, 0.04, m.brass, { axis: 'x', seg: 48 }); for (let q = 0; q < 6; q++) { const [y, z] = cx(q * 60 + k * 15, r + 0.11); cylX(0.025, 0.34, m.ceramic, [10.12, y, z], { seg: 6 }); } }
+      coil(9.93, 0.7, 2.0, 0.04, m.steel, { axis: 'x', seg: 48 });
+    });
+    P('진공 내 고속 코일', '진공 속에 직접 넣은 코일입니다. 수 밀리초 만에 자기장 모양을 바꿔 입자가 흘러 나가는 길을 조절합니다.', () => {
+      for (const x of [11.2, 12.05]) { coil(x, 1.0, 1.24, 0.2, m.copper, { axis: 'x', seg: 48 }); for (const th of [210, 270, 330]) radial(th, () => box(0.12, 0.92, 0.12, m.steel, [0, 1.7, 0]), x); }
+    });
+  });
+  SYS('연료·배기', () => P('헬륨 재 배기 펌프', '핵융합을 마치고 에너지를 잃은 헬륨(재)을 빼냅니다. 재가 쌓이면 연료가 묽어지고 복사 손실이 늘어 순출력이 사라집니다.', () => {
+    for (const th of [0, 180, 270]) radial(th, () => { cyl(0.5, 0.5, m.ss, [0, 2.42, 0]); cyl(0.62, 0.08, m.ss, [0, 2.68, 0]); cyl(0.52, 1.1, m.white, [0, 3.3, 0]); cyl(0.54, 0.06, m.ss, [0, 3.88, 0]); cyl(0.16, 0.45, m.wrap, [0, 4.12, 0]); box(0.3, 0.2, 0.3, m.wrap, [0, 4.42, 0]); }, 11.1);
+  }));
+  SYS('진단·제어', () => P('알파 입자 검출기', '핵융합에서 나온 알파 입자를 직접 세는 검출기입니다. 일본 LHD의 p-B11 실험도 이 방식으로 반응을 확인했습니다.', () => {
+    radial(205, () => { cyl(0.05, 1.3, m.ss, [0, 1.75, 0], null, { seg: 8 }); box(0.2, 0.14, 0.2, m.wrap, [0, 1.1, 0]); cyl(0.2, 0.08, m.ss, [0, 2.2, 0]); box(0.5, 0.5, 0.4, m.panel, [0, 2.65, 0]); }, 11.9);
+  }));
+  SYS('직접 에너지 변환 (DEC)', () => {
+    P('커스프 변환기 용기', '직접 에너지 변환기의 앞부분을 감싼 진공 용기입니다. 가운데 불룩한 곳으로 전자가 빠지고, 뒤쪽 넓은 방에서 느린 이온을 받습니다.', () => {
+      const o = [[13.0, 1.5], [14.3, 1.5], [14.5, 3.2], [15.7, 3.2], [15.9, 1.5], [16.9, 1.5], [17.2, 2.4], [19.6, 2.4], [19.9, 1.3]];
+      const i = [[19.84, 1.24], [19.54, 2.34], [17.26, 2.34], [16.96, 1.44], [15.84, 1.44], [15.64, 3.14], [14.56, 3.14], [14.36, 1.44], [13.0, 1.44]];
+      lathe([...o, ...i, o[0]], DS(m.ss), { axis: 'x', seg: 72, open: OPEN });
+      for (const [x, r] of [[14.5, 3.2], [15.7, 3.2], [17.2, 2.4], [19.6, 2.4]]) coil(x, r, r + 0.09, 0.1, DS(m.ss), { axis: 'x', seg: 72, open: OPEN });
+    });
+    P('커스프 코일', '전류 방향이 서로 반대인 코일 한 쌍입니다. 자기장이 뾰족하게 꺾이는 곳(커스프)을 만들어 가벼운 전자는 옆으로, 무거운 이온은 앞으로 갈라 보냅니다.', () => {
+      for (const x of [13.65, 16.4]) { wcoil(x, 1.6, 2.32, 0.72, { seg: 56, n: 5, clamps: 10 }); for (const e of [-1, 1]) coil(x + e * 0.39, 1.58, 2.35, 0.05, m.g10, { axis: 'x', seg: 56, chamfer: 0 }); }
+    });
+    P('전자 수집기', '커스프의 옆 틈으로 빠져나온 전자를 받는 고리 모양 전극입니다. 변환기의 음극이 됩니다.', () => {
+      for (const x of [14.8, 15.4]) { coil(x, 2.25, 3.0, 0.05, m.brass, { axis: 'x', seg: 64 }); for (let q = 0; q < 8; q++) { if (gone(q * 45 + 20)) continue; const [y, z] = cx(q * 45 + 20, 2.7); cylX(0.03, 0.26, m.ceramic, [x + (x < 15 ? -0.14 : 0.14), y, z], { seg: 6 }); } }
+      radial(DETAIL ? 180 : 0, () => { G(() => bushing(0.6, 0.11, 5, m.ceramic), { p: [0, 3.2, 0] }); cyl(0.17, 0.06, m.ss, [0, 3.22, 0]); }, 15.1);
+    });
+    P('2차 전자 억제 그리드', '이온이 전극을 때릴 때 튀어나오는 전자를 되돌려 보내는 가는 그물입니다. 이 전자가 새면 변환 효율이 4~6% 떨어집니다.', () => {
+      for (let r = 1.0; r <= 2.21; r += 0.2) hoop(r, 0.012, m.alu, 17.5);
+      for (let q = 0; q < 24; q++) { if (gone(q * 15)) continue; const [y1, z1] = cx(q * 15, 1.0), [y2, z2] = cx(q * 15, 2.2); strut([17.5, y1, z1], [17.5, y2, z2], 0.01, m.alu, 5); }
+    });
+    P('리본 격자 수집기 (베네치안 블라인드)', '비스듬한 금속 리본을 여러 단 세운 전극입니다. 느린 이온은 앞 단에, 빠른 이온은 뒷 단에 걸려 에너지별로 전기를 냅니다. 가운데 구멍으로는 빠른 알파 입자가 그대로 지나가 뒤쪽 변환기로 갑니다. 1980년대 미국 LLNL 실험에서 48~65% 효율이 측정됐습니다.', () => {
+      const mats = [m.brass, m.copper, m.tung];
+      for (let k = 0; k < 3; k++) { const x = 17.95 + k * 0.5; hoop(1.0, 0.03, m.steel, x, 40); hoop(2.26, 0.03, m.steel, x, 56); for (let q = 0; q < 32; q++) if (!gone(90 - q * 11.25)) G(() => box(0.3, 1.22, 0.012, mats[k], [0, 1.63, 0], [0, k % 2 ? -0.8 : 0.8, 0]), { p: [x, 0, 0], r: [q * PI / 16, 0, 0] }); }
+      coil(19.35, 0.98, 2.28, 0.06, m.tung, { axis: 'x', seg: 56 });
+      for (let k = 0; k < 3; k++) radial(DETAIL ? 180 + (k - 1) * 28 : k % 2 ? 180 : 0, () => { G(() => bushing(0.55, 0.1, 5, m.ceramic), { p: [0, 2.4, 0] }); cyl(0.15, 0.05, m.ss, [0, 2.42, 0]); }, 17.95 + k * 0.5);
+    });
+    P('역사이클로트론 변환기 진공관 (ICC)', '빠른 알파 입자의 에너지를 전기로 바꾸는 관입니다. 사이클로트론 가속기를 거꾸로 돌리는 원리로, 자기장 속에서 도는 알파가 느려지는 만큼 전극에 고주파 전기가 생깁니다. 알파마다 에너지가 0에서 약 6 MeV까지 달라도 도는 박자는 같아서 한 장치로 받을 수 있습니다. TAE의 특허 설계이며, 실제 알파 입자로 실증한 적은 아직 없습니다.', () => {
+      lathe(loop(19.9, 33.2, 1.3, 1.24), DS(m.ss), { axis: 'x', seg: 56, open: OPEN });
+      for (let x = 20.2; x < 33.3; x += 2.16) coil(x, 1.3, 1.39, 0.12, DS(m.ss), { axis: 'x', seg: 56, open: OPEN });
+      const dome = []; for (let t = 0; t <= 90; t += 10) dome.push([33.2 + 0.6 * Math.sin(t * D2R), Math.max(0.001, 1.3 * Math.cos(t * D2R))]);
+      lathe(dome, DS(m.ss), { axis: 'x', seg: 56, smooth: true, open: OPEN });
+    });
+    P('ICC 자기장 코일', '관 속에 고른 자기장을 만듭니다. 전류 방향이 반응로 코일과 반대여서 그 사이에 커스프가 생기고, 알파 입자는 이 자기장 속에서 나선을 그리며 돕니다.', () => {
+      for (const x of [22.36, 24.52, 26.68, 28.84, 31.0]) wcoil(x, 1.5, 1.78, 0.5, { seg: 56, n: 3, clamps: 8, th0: 12 });
+    });
+    P('4분할 전극', '원통을 길게 네 쪽으로 가른 구리 전극입니다. 이웃한 전극끼리 극성이 반대이고, 알파 입자가 도는 박자(약 5 MHz)에 맞춰 극성이 바뀝니다. 알파는 전극 사이 틈을 지날 때마다 밀려 느려지고, 잃은 에너지가 전극의 전류가 됩니다.', () => {
+      for (const [a, b] of QUAD) for (const [c, d] of arcsKept(a, b)) coil(26, 1.06, 1.1, 10, DS(m.copper), { axis: 'x', seg: 64, open: [d, c + 360], chamfer: 0 });
+      for (const th of [45, 135, 225, 315]) if (!inOpen(th, 4)) for (const x of [21.6, 24.9, 28.2, 30.6]) { const [y1, z1] = cx(th, 1.1), [y2, z2] = cx(th, 1.24); strut([x, y1, z1], [x, y2, z2], 0.035, m.ceramic, 8); }
+    });
+    P('세라믹 고전압 부싱', '전극의 고주파 전기를 진공관 밖으로 꺼내는 절연 단자입니다. 방전이 일어나지 않도록 주름을 넣어 표면 거리를 늘렸습니다.', () => {
+      for (const th of QMID) if (!gone(th)) radial(th, () => { strut([0, 1.1, 0], [0, 1.3, 0], 0.025, m.brass, 6); cyl(0.17, 0.06, m.ss, [0, 1.33, 0]); G(() => bushing(0.62, 0.11, 5, m.ceramic), { p: [0, 1.34, 0] }); sph(0.07, m.brass, [0, 2.0, 0]); }, 24.0);
+    });
+    P('공진 인덕터', '전극(축전기 역할)과 짝을 이뤄 약 5 MHz로 울리는 회로를 만드는 코일입니다. 알파 입자가 내놓은 에너지가 이 회로에 고주파 전류로 쌓입니다.', () => {
+      for (const e of [1, -1]) { if (gone(e > 0 ? 0 : 180)) continue; const z = e * 2.5, ths = e > 0 ? [15, 330] : [165, 210];
+        add(new THREE.TubeGeometry(new Helix(0.28, 2.2, 16), 420, 0.035, 8, false), m.copper, { p: [24.6, -0.25, z], r: [0, 0, -PI / 2] });
+        for (const x of [24.6, 26.8]) { cyl(0.06, 0.5, m.ceramic, [x, -0.8, z], null, { seg: 10 }); box(0.3, 0.06, 0.3, m.alu, [x, -1.07, z]); } box(2.6, 0.06, 0.16, m.alu, [25.7, -1.07, z]); strut([25.7, -1.07, z], [25.7, -1.0, e * 1.35], 0.04, m.alu, 6);
+        ths.forEach((th, k) => { const [y, zz] = cx(th, 2.0), xe = k ? 26.8 : 24.6; cable3([24.0, y, zz], [24.0, y + (k ? -0.4 : 0.5), zz + e * 0.5], [xe, 0.5, z], [xe, k ? -0.53 : 0.03, z], 0.035, m.copper, 18); });
+      }
+    });
+    P('전극 냉각 채널', '전극과 벽이 받은 열을 식히는 냉각재 관입니다. 박자를 맞추지 못한 알파 입자의 에너지는 전기가 되지 못하고 열로 남습니다.', () => {
+      for (const [th, mt] of [[240, m.cold], [300, m.hot]]) { const [y, z] = cx(th, 1.445), [y2, z2] = cx(th, 1.3); cylX(0.04, 12.6, mt, [26.7, y, z], { seg: 8 }); for (let x = 21.3; x < 32.5; x += 1.08) strut([x, y, z], [x, y2, z2], 0.02, mt, 5); }
+    });
+    P('끝단 이온 수집판', '에너지를 내주고 느려진 알파 입자를 받는 텅스텐 판입니다. 앞쪽의 전자 수집기와 전선으로 이어져 있어, 알파가 가져온 양전하와 전자의 음전하가 여기서 만납니다.', () => {
+      cylX(1.1, 0.08, m.tung, [32.8, 0, 0]); for (const r of [0.3, 0.6, 0.9]) hoop(r, 0.035, m.cold, 32.9, 32); strut([32.9, 0, -0.9], [32.9, 0, -1.24], 0.035, m.cold, 6);
+    });
+    P('H-브리지 변환기 (고주파 → 직류)', '공진 회로에 쌓인 고주파 전력을 반도체 스위치로 직류로 바꿉니다. 이 직류가 인버터와 송전 장치로 갑니다.', () => {
+      oru(3.0, 1.2, 1.8, [26.5, KT, 0], m.green);
+      for (const e of [-1, 1]) if (!gone(e > 0 ? 0 : 180)) cable3([25.7, -1.07, e * 2.5], [25.7, -2.6, e * 2.6], [26.6, KT + 2.4, e * 0.9], [27.4, KT + 1.25, e * 0.3], 0.05, m.cableR, 24);
+    });
+  });
+  SYS('전력 조정', () => P('고전압 DC 통합 장치', '전자 수집기와 리본 격자의 여러 단에서 나온, 전압이 서로 다른 직류를 하나로 합칩니다.', () => {
+    oru(2.6, 1.4, 1.8, [17.6, KT, 0], m.red, { top: m.mliS, notop: 1 });
+    for (let k = 0; k < 4; k++) G(() => bushing(0.5, 0.1, 4, m.ceramic), { p: [16.7 + k * 0.6, KT + 1.45, 0.4] });
+    cable3([15.1, 0, 3.85], [15.1, -1.5, 4.6], [16.7, KT + 3.4, 1.2], [16.7, KT + 1.95, 0.4], 0.045, m.cableK, 24);
+    for (let k = 0; k < 3; k++) { const z = k % 2 ? -3.0 : 3.0; cable3([17.95 + k * 0.5, 0, z], [17.95 + k * 0.5, -1.4, z * 1.25], [17.3 + k * 0.6, KT + 3.2, z * 0.4], [17.3 + k * 0.6, KT + 1.95, 0.4], 0.045, m.cableR, 24); }
+  }));
+  SYS('정거장 구조', () => P('받침 구조', '원자로와 변환기를 용골 트러스에 고정하는 받침입니다. 열을 받아 늘어나도 중심축이 어긋나지 않게 잡아 줍니다.', () => {
+    for (const [x, r] of [[11.1, 2.3], [15.1, 3.29], [18.5, 2.49], [22.4, 1.39], [26.7, 1.39], [31.0, 1.39]]) {
+      coil(x, r, r + 0.07, 0.16, DS(m.alu), { axis: 'x', seg: 56, open: OPEN });
+      for (const e of [-1, 1]) { const [y, z] = cx(e > 0 ? 300 : 240, r + 0.07); strut([x, y, z], [x, KT, e * 1.3], 0.07, m.alu, 8); strut([x, y, z], [x + 1.3, KT, e * 1.3], 0.045, m.alu, 6); }
+      box(0.3, 0.12, 2.9, m.alu, [x, KT + 0.06, 0]);
+    }
+  }));
+}, { p: [s * D, 0, 0], s: [s, 1, 1] });
+
+// =====================================================================
+//  정거장 구조, 전력 조정, 열 계통
+// =====================================================================
+SYS('정거장 구조', () => {
+  P('주 트러스 (용골)', '발전소의 모든 장치가 매달린 뼈대입니다. 가볍고 단단한 알루미늄-탄소섬유 격자로 만듭니다.', () => {
+    const E = 36 + D; truss([-E, KY, 0], [E, KY, 0], 2.6, 0.07, m.alu, 2.4);
+    for (const s of [-1, 1]) { truss([s * (E + 0.6), KY, 0], [s * (E + 23.6), KY, 0], 1.5, 0.045, m.alu, 2.3); cylX(0.95, 0.6, m.steel, [s * (E + 0.3), KY, 0]); box(0.3, 2.7, 2.7, m.alu, [s * E, KY, 0]); }
+  });
+  P('받침 구조', '원자로와 변환기를 용골 트러스에 고정하는 받침입니다. 열을 받아 늘어나도 중심축이 어긋나지 않게 잡아 줍니다.', () => {
+    for (const s of [-1, 1]) { const x = s * 7.0; coil(x, 2.14, 2.21, 0.16, DS(m.alu), { axis: 'x', seg: 56, open: OPEN }); for (const e of [-1, 1]) { const [y, z] = cx(e > 0 ? 300 : 240, 2.21); strut([x, y, z], [x, KT, e * 1.3], 0.07, m.alu, 8); strut([x, y, z], [x - s * 1.3, KT, e * 1.3], 0.045, m.alu, 6); } box(0.3, 0.12, 2.9, m.alu, [x, KT + 0.06, 0]); }
+  });
+  P('자세 제어 추력기', '발전소가 돌거나 궤도에서 벗어나지 않게 조금씩 밀어 주는 작은 추력기 묶음입니다. 송전 안테나가 늘 목표를 향하게 합니다.', () => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) G(() => { box(0.7, 0.7, 0.7, m.mliS, [0, 0, 0]); for (const d of [[1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]) G(() => lathe([[0.3, 0.06], [0.62, 0.2]], DS(m.tung), { seg: 14, smooth: true }), { dir: d }); }, { p: [sx * (35.2 + D), KY, sz * 1.75], s: [sx, 1, sz] });
+  });
+  P('관제·거주 모듈', '운전원과 정비 인력이 머무는 기압 유지 모듈입니다. 원자로가 내는 중성자가 아주 적어 이만큼 가까이 둘 수 있습니다.', () => {
+    const x = -23, z = -4.4; tankX(2.2, 12, m.hull, [x, KY, z]); for (const dx of [-4, 4]) coil(x + dx, 2.2, 2.26, 0.16, m.steel, { axis: 'x', p: [0, KY, z], chamfer: 0 }); coil(x, 2.2, 2.29, 0.1, m.steel, { axis: 'x', p: [0, KY, z], chamfer: 0 });
+    for (let k = -3; k <= 3; k++) if (k) for (const th of [48, 132]) { const [y, zz] = cx(th, 2.2); cyl(0.24, 0.06, m.window, [x + k * 1.25, KY + y, z + zz], [PI / 2 - th * D2R, 0, 0], { seg: 14 }); }
+    for (const dx of [-3, 3]) { cylZ(0.7, 0.9, m.steel, [x + dx, KY, -1.75]); }
+    G(() => { cyl(1.0, 0.5, m.steel, [0, 2.4, 0]); lathe([[2.65, 1.0], [3.2, 0.7], [3.3, 0.001]], m.window, { seg: 20 }); for (let k = 0; k < 6; k++) { const a = k * PI / 3; strut([Math.cos(a), 2.65, Math.sin(a)], [Math.cos(a) * 0.68, 3.22, Math.sin(a) * 0.68], 0.035, m.steel, 6); } }, { p: [x + 3.5, KY, z], r: [-PI / 6, 0, 0] });
+  });
+  P('도킹 포트', '보급선과 승무원 수송선이 붙는 문입니다. 수소와 붕소 연료도 이 문으로 들어옵니다.', () => {
+    const x = -23, z = -4.4; cylZ(0.95, 1.3, m.panel, [x - 3.2, KY, z - 2.75]); cylZ(1.1, 0.14, m.steel, [x - 3.2, KY, z - 3.45]); cylZ(0.72, 0.06, m.wrap, [x - 3.2, KY, z - 3.5]);
+    for (let k = 0; k < 3; k++) { const a = k * 2.094; box(0.14, 0.3, 0.4, m.alu, [x - 3.2 + Math.cos(a) * 0.9, KY + Math.sin(a) * 0.9, z - 3.6], [0, 0, a]); }
+  });
+  P('태양전지판 (대기 전력)', '원자로를 처음 켤 때와 멈춰 있을 때 쓰는 전기를 댑니다.', () => {
+    const x = -27.4, z = -4.4; for (const s of [-1, 1]) { box(2.8, 7.6, 0.06, m.solar, [x, KY + s * 6.3, z]); box(2.9, 7.7, 0.04, m.alu, [x, KY + s * 6.3, z - 0.02]); strut([x, KY + s * 2.2, z], [x, KY + s * 2.5, z], 0.08, m.steel, 8); }
+  });
+  P('통신 안테나', '지상 관제소, 전기를 받는 수신소와 교신합니다. 빔을 어디로 얼마나 보낼지 실시간으로 맞춥니다.', () => {
+    strut([24, KY, -1.3], [24, KY - 0.4, -5.2], 0.07, m.alu, 8);
+    G(() => { const d = []; for (let i = 0; i <= 10; i++) { const r = 1.5 * i / 10; d.push([0.22 * r * r, Math.max(0.001, r)]); } lathe(d, DS(m.white), { smooth: true, seg: 32 }); strut([0, 0, 0], [0, 0.95, 0], 0.03, m.steel, 6); sph(0.1, m.wrap, [0, 0.95, 0]); cyl(0.14, 0.5, m.steel, [0, -0.25, 0]); }, { p: [24, KY - 0.4, -5.6], r: [-1.9, 0, 0.3] });
+  });
+});
+
+SYS('전력 조정', () => {
+  P('DC-AC 인버터·송전 증폭기', '변환기가 만든 직류를 송전 안테나가 쓰는 마이크로파 전력으로 바꿉니다.', () => {
+    oru(2.4, 1.4, 1.8, [8.5, KT, 0], m.orange);
+    pipe([[8.5, KT, 0.6], [8.5, KB - 0.5, 0.6], [1.2, KB - 0.5, 0.6], [0.8, KB - 1.6, 0.3]], 0.12, m.brass, { bend: 0.5 });
+  });
+  P('재순환 전원', '만든 전기의 일부를 중성입자빔과 고주파 장치, 코일로 되돌려 보내 원자로를 계속 돌립니다. 이 몫이 작을수록 팔 수 있는 전기가 늘어납니다.', () => {
+    oru(2.4, 1.4, 1.8, [-8.5, KT, 0], m.yellow);
+  });
+  P('시동 전원 (배터리·플라이휠)', '처음 빔을 쏘아 플라즈마를 만들 때 필요한 큰 전력을 모아 두었다가 한꺼번에 냅니다.', () => {
+    for (let k = 0; k < 4; k++) oru(0.86, 1.0, 1.7, [-15.4 + k * 1.0, KT, 0], m.green, { nofin: 1, nohand: 1, top: k % 2 ? m.mliS : m.mli });
+    for (const dz of [-0.75, 0.75]) { cyl(0.6, 0.7, m.steel, [-13.2 + 2.4, KT + 0.4, dz]); cyl(0.66, 0.06, m.ss, [-10.8, KT + 0.78, dz]); cyl(0.2, 0.2, m.wrap, [-10.8, KT + 0.9, dz]); }
+  }, { p: [-2.4, 0, 0] });
+  P('전력 케이블 트레이', '변환기, 전원, 안테나 사이로 전기를 나르는 굵은 케이블 길입니다.', () => {
+    cylX(0.09, 66, m.cableR, [0, KY + 0.45, 1.42], { seg: 8 }); cylX(0.09, 66, m.cableK, [0, KY + 0.15, 1.42], { seg: 8 }); cylX(0.09, 66, m.cableK, [0, KY - 0.15, 1.42], { seg: 8 });
+    for (let x = -32.4; x <= 32.4; x += 2.4) box(0.1, 1.1, 0.08, m.alu, [x, KY + 0.15, 1.55]);
+  });
+});
+SYS('진단·제어', () => {
+  P('실시간 제어 컴퓨터', '빔의 세기, 전극 전압, 코일 전류를 한데 묶어 1초에 수천 번씩 고칩니다. TAE는 이런 능동 제어를 FRC를 오래 유지한 비결로 꼽습니다.', () => {
+    oru(2.0, 1.3, 1.7, [13.3, KT, 0], m.blue, { nofin: 1 }); for (let k = 0; k < 5; k++) { const x = 12.54 + k * 0.38; box(0.32, 0.86, 0.04, K.black, [x, KT + 0.6, 0.87]); for (let q = 0; q < 6; q++) box(0.27, 0.012, 0.02, m.alu, [x, KT + 0.26 + q * 0.12, 0.895]); box(0.035, 0.035, 0.02, k % 2 ? K.ledA : K.ledG, [x - 0.08, KT + 0.96, 0.9]); box(0.035, 0.035, 0.02, K.ledG, [x + 0.02, KT + 0.96, 0.9]); }
+  });
+  P('X선 분광기', '플라즈마가 내는 X선의 세기와 색을 잽니다. 제동복사 손실이 얼마인지, 전자 온도가 몇 도인지 알 수 있습니다.', () => {
+    radial(175, () => { cyl(0.16, 1.0, m.ss, [0, 2.5, 0]); cyl(0.24, 0.06, m.ss, [0, 2.03, 0]); box(0.6, 0.6, 0.5, m.panel, [0, 3.3, 0]); cyl(0.12, 0.3, m.blue, [0, 3.75, 0]); }, -3.6);
+  });
+  P('진단 중성빔 (전하 교환 분광)', '가는 중성입자빔을 플라즈마에 쏘아, 부딪힌 이온이 내는 빛으로 이온 온도를 잽니다. 이온이 전자보다 훨씬 뜨거운지(Ti ≫ Te) 확인하는 핵심 장비입니다.', () => {
+    radial(190, () => { lathe([[2.0, 0.14], [2.9, 0.22]], m.ss, { seg: 16 }); cyl(0.36, 1.2, m.white, [0, 3.5, 0]); cyl(0.4, 0.05, m.ss, [0, 2.9, 0]); cyl(0.28, 0.5, m.ss, [0, 4.35, 0]); for (let k = 0; k < 8; k++) { const a = k * PI / 4; box(0.05, 0.4, 0.07, k % 2 ? m.red : m.blue, [Math.cos(a) * 0.3, 4.35, Math.sin(a) * 0.3], [0, -a, 0]); } }, 5.4);
+    radial(350, () => { cyl(0.13, 0.7, m.wrap, [0, 2.4, 0]); cyl(0.17, 0.05, m.alu, [0, 2.05, 0]); box(0.4, 0.4, 0.4, m.panel, [0, 2.95, 0]); }, 5.4);
+  });
+  P('톰슨 산란 장치', '강한 레이저를 플라즈마에 쏘고, 전자에 부딪혀 흩어진 빛으로 전자 온도와 밀도를 잽니다.', () => {
+    radial(200, () => { cyl(0.1, 1.2, m.ss, [0, 2.6, 0]); box(0.8, 0.5, 0.5, m.green, [0, 3.45, 0]); cyl(0.012, 3.9, m.laserG, [0, 0.05, 0], null, { seg: 5 }); }, 0);
+    radial(20, () => { cyl(0.12, 0.3, m.ss, [0, 2.15, 0]); box(0.3, 0.2, 0.3, m.wrap, [0, 2.4, 0]); }, 0);
+    radial(290, () => { cyl(0.18, 0.9, m.wrap, [0, 2.45, 0]); cyl(0.22, 0.05, m.alu, [0, 2.03, 0]); box(0.5, 0.5, 0.4, m.panel, [0, 3.15, 0]); }, 0);
+  });
+  P('레이저 간섭계', '레이저가 플라즈마를 지나며 늦어진 정도로 밀도를 잽니다.', () => {
+    radial(0, () => { cyl(0.1, 0.5, m.ss, [0, 2.25, 0]); box(0.5, 0.4, 0.4, m.blue, [0, 2.7, 0]); cyl(0.01, 3.9, m.laserR, [0, 0.05, 0], null, { seg: 5 }); }, -5.4);
+    radial(180, () => { cyl(0.1, 0.4, m.ss, [0, 2.2, 0]); box(0.4, 0.3, 0.3, m.wrap, [0, 2.55, 0]); }, -5.4);
+  });
+  P('자기 프로브 배열', '용기 안쪽 벽에 줄지어 붙은 작은 자기장 감지기입니다. 플라즈마의 위치와 모양, 흔들림을 실시간으로 알려 줍니다.', () => {
+    for (const th of [175, 5]) { if (gone(th)) continue; const [y, z] = cx(th, 1.7); cylX(0.02, 12.4, m.steel, [0, y, z], { seg: 6 }); for (let x = -6; x <= 6; x += 0.75) box(0.12, 0.08, 0.08, m.red, [x, y, z * 0.985]); }
+  });
+  P('중성자 검출기', 'p-B11 반응은 중성자를 거의 내지 않지만 0은 아닙니다. 부반응에서 나오는 적은 양을 재서 차폐와 안전 기준을 확인합니다.', () => {
+    cylX(0.2, 0.9, m.orange, [-7.6, KT + 0.6, 0.6]); cylX(0.25, 0.4, m.white, [-7.25, KT + 0.6, 0.6]); box(0.36, 0.3, 0.36, m.wrap, [-8.2, KT + 0.6, 0.6]); box(0.5, 0.42, 0.5, m.alu, [-7.6, KT + 0.2, 0.6]);
+  }, { p: [1.4, 0, 0] });
+});
+
+SYS('복사·열 계통', () => {
+  P('냉각 루프 배관', '제1벽에서 데워진 냉각재를 열기관으로 보내고(빨강), 방열판에서 식은 냉각재를 다시 받아 옵니다(파랑).', () => {
+    for (const s of [-1, 1]) {
+      pipe([[s * 6.75, -1.9, -0.5], [s * 6.75, KT - 0.25, -0.5], [s * 6.75, KT - 0.25, -1.48], [s * (30.6 + D), KT - 0.25, -1.48], [s * (30.6 + D), KT + 0.9, -0.9]], 0.11, m.hot, { bend: 0.35 });
+      pipe([[s * 5.4, -1.95, -0.4], [s * 5.4, KT - 0.6, -0.4], [s * 5.4, KT - 0.6, -1.52], [s * (36.6 + D), KT - 0.6, -1.52]], 0.11, m.cold, { bend: 0.3 });
+      for (let x = 9; x <= 35 + D; x += 2.4) box(0.1, 0.7, 0.1, m.alu, [s * x, KT - 0.42, -1.62]);
+    }
+  });
+  P('열기관 (브레이턴 터빈·발전기)', 'X선이 벽에 남긴 열로 기체 터빈을 돌려 전기를 더 얻습니다. p-B11은 X선 손실이 커서, 직접 변환만으로는 부족하고 이 열기관이 함께 필요합니다.', () => {
+    for (const s of [-1, 1]) G(() => {
+      box(5.2, 0.14, 2.0, m.alu, [0, 0.07, 0]); cylX(0.6, 1.2, m.mli, [-1.6, 0.95, 0]); lathe([[-1.0, 0.6], [-0.65, 0.34]], m.ss, { axis: 'x', p: [0, 0.95, 0] }); cylX(0.34, 0.45, m.steel, [-0.42, 0.95, 0]);
+      lathe([[-0.2, 0.34], [0.15, 0.54]], m.ss, { axis: 'x', p: [0, 0.95, 0] }); cylX(0.54, 0.8, m.mli, [0.55, 0.95, 0]); cylX(0.15, 0.4, m.steel, [1.15, 0.95, 0]); cylX(0.56, 1.3, m.blue, [2.0, 0.95, 0]);
+      for (let k = 0; k < 7; k++) coil(1.5 + k * 0.16, 0.56, 0.62, 0.05, m.blue, { axis: 'x', p: [0, 0.95, 0], chamfer: 0 });
+      for (const x of [-1.6, 0.55, 2.0]) box(0.25, 0.4, 1.2, m.alu, [x, 0.3, 0]);
+      pipe([[-1.6, 1.5, 0], [-1.6, 1.9, 0], [0.55, 1.9, 0], [0.55, 1.45, 0]], 0.16, m.hot, { bend: 0.25 });
+    }, { p: [s * (32.4 + D), KT, 0], r: [0, s > 0 ? 0 : PI, 0] });
+  });
+  P('고온 방열판', '쓰고 남은 열을 우주로 내보냅니다. 우주에는 공기가 없어 빛(적외선)으로만 열을 버릴 수 있습니다. 수백 도로 달궈져 검붉게 빛나며, 발전소에서 가장 넓고 무거운 부분입니다.', () => {
+    for (const s of [-1, 1]) for (const x of [40.05 + D, 48.05 + D, 56.05 + D]) for (const e of [-1, 1]) for (let k = 0; k < 3; k++) {
+      const z = e * (1.15 + 2.3 + k * 4.6); box(7.0, 0.07, 4.5, m.radHot[k], [s * x, KY, z]); for (const dx of [-3.5, 3.5]) box(0.09, 0.18, 4.56, m.steel, [s * x + dx, KY, z]); for (const dz of [-2.25, 2.25]) box(7.0, 0.14, 0.07, m.steel, [s * x, KY, z + dz]);
+      for (let i = 0; i < 8; i++) cylZ(0.034, 4.44, m.radHot[k], [s * x - 3.5 + (2 * i + 0.5) * 7 / 16, KY + 0.06, z], { seg: 6 }); for (const dx of [-1.75, 0, 1.75]) box(0.05, 0.1, 4.46, m.tung, [s * x + dx, KY - 0.07, z]);
+      if (k < 2) for (const dx of [-2.4, 0, 2.4]) cylX(0.07, 0.5, m.steel, [s * x + dx, KY, e * (1.15 + (k + 1) * 4.6)], { seg: 8 });
+    }
+  });
+  P('방열판 분배 배관', '뜨거운 냉각재를 방열판마다 나눠 주고, 식은 냉각재를 모아 옵니다.', () => {
+    for (const s of [-1, 1]) {
+      cylX(0.12, 23, m.hot, [s * (48.1 + D), KY + 0.86, 0], { seg: 10 }); cylX(0.12, 23, m.cold, [s * (48.1 + D), KY - 0.86, 0], { seg: 10 });
+      for (const x of [40.05 + D, 48.05 + D, 56.05 + D]) for (const e of [-1, 1]) { strut([s * x, KY + 0.86, 0], [s * x, KY + 0.06, e * 1.2], 0.06, m.hot, 6); strut([s * x + 0.6, KY - 0.86, 0], [s * x + 0.6, KY - 0.06, e * 1.2], 0.06, m.cold, 6); }
+      pipe([[s * (34.6 + D), KT + 0.95, 0], [s * (35.6 + D), KT + 0.95, 0], [s * (35.6 + D), KY + 0.86, 0], [s * (36.8 + D), KY + 0.86, 0]], 0.12, m.hot, { bend: 0.3 });
+    }
+  });
+  P('저온 방열판', '전력 장치, 코일, 전자 장비처럼 뜨거워지면 안 되는 곳의 열을 따로 버립니다. 온도가 낮아 빛나지 않습니다.', () => {
+    for (const s of [-1, 1]) for (const e of [-1, 1]) for (let k = 0; k < 2; k++) { const z = e * (1.5 + 2.5 + k * 5.1); box(4.6, 0.06, 5.0, m.radCold, [s * (31.6 + D), KB - 0.25, z]); for (const dx of [-2.3, 2.3]) box(0.07, 0.14, 5.06, m.steel, [s * (31.6 + D) + dx, KB - 0.25, z]); for (const dz of [-2.5, 2.5]) box(4.6, 0.12, 0.06, m.steel, [s * (31.6 + D), KB - 0.25, z + dz]); for (let i = 0; i < 6; i++) cylZ(0.028, 4.94, m.alu, [s * (31.6 + D) - 2.3 + (i + 0.5) * 4.6 / 6, KB - 0.3, z], { seg: 6 }); }
+    for (const s of [-1, 1]) cylZ(0.08, 3.2, m.cold, [s * (31.6 + D), KB - 0.1, 0], { seg: 8 });
+  });
+});
+
+SYS('연료·배기', () => {
+  P('수소 탱크', '연료인 수소를 아주 차가운 액체로 담아 둡니다. 금빛 단열막이 햇빛을 막아 수소가 끓어 날아가는 것을 줄입니다.', () => {
+    for (const x of [-21.6, -17.8]) { sph(1.6, m.mli, [x, KB - 1.75, 0], { seg: 36 }); tor(1.6, 0.05, m.steel, [x, KB - 1.75, 0], 'y', { rs: 6 }); for (const e of [-1, 1]) for (const q of [-1, 1]) strut([x + e * 0.9, KB, q * 1.1], [x + e * 0.75, KB - 0.5, q * 0.75], 0.05, m.alu, 6); cyl(0.12, 0.3, m.steel, [x, KB - 0.1, 0]); }
+    pipe([[-19.7, KB - 0.2, 0.9], [-19.7, KB + 0.2, 1.48], [-3, KB + 0.2, 1.48]], 0.05, m.h2, { bend: 0.3 });
+  });
+  P('붕소-11 저장 용기', '연료인 붕소-11 가루를 담은 통입니다. 붕소는 지구에 흔하고, 천연 붕소의 80%가 붕소-11입니다.', () => {
+    for (let k = 0; k < 3; k++) { const x = 11.8 + k * 1.1; cyl(0.45, 1.6, m.white, [x, KB - 0.95, 0]); sph(0.45, m.white, [x, KB - 1.75, 0], { s: [1, 0.5, 1] }); coil(KB - 0.9, 0.45, 0.47, 0.3, m.b11, { p: [x, 0, 0], chamfer: 0 }); }
+    box(3.4, 0.1, 1.1, m.alu, [12.9, KB - 0.05, 0]);
+    pipe([[12.9, KB - 0.1, 0.5], [12.9, KB + 0.2, 1.3], [12.9, KB + 0.2, 1.62], [5.2, KB + 0.2, 1.62], [5.2, KT + 0.2, 1.62], [5.2, KT + 0.2, -4.7], [5.2, 1.7, -4.7], [3.6, 1.7, -4.1], [3.6, 1.52, -3.42]], 0.04, m.b11, { bend: 0.3 });
+  });
+  P('붕소 주입기', '붕소 가루나 작은 알갱이를 기체에 실어 플라즈마 속으로 쏘아 넣습니다. 무중력에서는 떨어뜨릴 수 없어 불어 넣는 방식을 씁니다.', () => {
+    radial(156, () => { cyl(0.09, 1.1, m.ss, [0, 2.55, 0], null, { seg: 10 }); cyl(0.2, 0.06, m.ss, [0, 2.03, 0]); cyl(0.3, 0.7, m.white, [0, 3.4, 0]); lathe([[3.05, 0.09], [3.2, 0.3]], m.white, { seg: 16 }); coil(3.4, 0.3, 0.32, 0.2, m.b11, { chamfer: 0 }); box(0.3, 0.3, 0.3, m.blue, [0.35, 2.75, 0]); }, 3.6);
+  });
+  P('헬륨 저장 탱크', '빼낸 헬륨을 압축해 모아 둡니다. 헬륨은 지구에서 귀한 자원이어서, 따로 팔 수 있는 부산물입니다.', () => {
+    for (let k = 0; k < 4; k++) { const x = 16.4 + k * 2.2; sph(0.95, m.mliS, [x, KB - 1.1, 0], { seg: 28 }); tor(0.95, 0.04, m.he, [x, KB - 1.1, 0], 'y', { rs: 6 }); cyl(0.1, 0.24, m.steel, [x, KB - 0.1, 0]); }
+    for (const s of [-1, 1]) pipe([[s * (11.1 + D), -4.5, 0], [s * (11.1 + D), KT - 0.2, 0.9], [s * (11.1 + D), KB + 0.4, 1.62], [16.4, KB + 0.4, 1.62], [16.4, KB - 0.2, 0.6]], 0.04, m.he, { bend: 0.3 });
+  });
+  P('연료 공급 배관', '수소를 이온원 8기와 용기로 나릅니다.', () => {
+    INJ.forEach(j => { const tip = j.p.clone().addScaledVector(j.d, 6.85).add(V(0.4 * j.sx, 0, 0)), e = Math.sign(tip.z) || 1; cable3([j.sx * 3, KB + 0.2, 1.48 * e], [j.sx * 3, KB + 0.2, e * 3.6], tip.clone().addScaledVector(j.d, 1.2), tip, 0.03, m.h2, 26); });
+    cylZ(0.05, 2.96, m.h2, [-3, KB + 0.2, 0], { seg: 8 }); cylZ(0.05, 2.96, m.h2, [3, KB + 0.2, 0], { seg: 8 }); cylX(0.05, 6, m.h2, [0, KB + 0.2, 1.48], { seg: 8 }); cylX(0.05, 6, m.h2, [0, KB + 0.2, -1.48], { seg: 8 });
+  });
+});
+
+SYS('송전', () => {
+  P('마이크로파 송전 안테나', '전기를 마이크로파 빔으로 바꿔 지구나 화성의 수신 안테나로 쏘아 보냅니다. 작은 송신 소자 수만 개가 박자를 맞춰 빔을 한곳에 모읍니다.', () => {
+    G(() => {
+      cyl(12, 0.35, m.hull, [0, 0, 0], null, { seg: 80 }); add(new THREE.CircleGeometry(11.9, 80), m.tile, { p: [0, -0.19, 0], r: [PI / 2, 0, 0] }); tor(12, 0.13, m.white, [0, -0.05, 0], 'y', { rs: 8, seg: 80 });
+      for (let k = 0; k < 16; k++) { const a = k * PI / 8; bar([Math.cos(a) * 1.6, 0.75, Math.sin(a) * 1.6], [Math.cos(a) * 11.6, 0.3, Math.sin(a) * 11.6], 0.12, 0.55, m.white); }
+      for (const r of [4, 8]) tor(r, 0.1, m.white, [0, 0.5, 0], 'y', { rs: 6, seg: 56 }); cyl(1.7, 1.3, m.white, [0, 0.85, 0]);
+      for (let k = 0; k < 8; k++) { const a = k * PI / 4 + 0.3; box(1.3, 0.5, 0.9, m.panel, [Math.cos(a) * 6, 0.5, Math.sin(a) * 6], [0, -a, 0]); }
+    }, { p: [0, KB - 15.2, 0], r: [0.16, 0, 0.1] });
+  });
+  P('안테나 짐벌·붐', '안테나를 용골에서 멀리 띄우고, 발전소가 궤도를 도는 동안 수신소 쪽으로 계속 돌려 줍니다.', () => {
+    truss([0, KB, 0], [0, KB - 12.6, 0], 1.5, 0.05, m.alu, 1.8); sph(0.9, m.steel, [0, KB - 13.3, 0]); cylX(0.4, 3.0, m.steel, [0, KB - 13.3, 0]); for (const e of [-1, 1]) box(0.3, 1.6, 0.8, m.white, [e * 1.5, KB - 13.9, 0]);
+  });
+  P('레이저 송전 터릿', '가까운 우주선이나 위성에는 레이저로 전기를 보냅니다. 빔이 가늘어 작은 수신기로도 받을 수 있습니다.', () => {
+    G(() => { cyl(0.9, 0.4, m.steel, [0, -0.2, 0]); for (const e of [-1, 1]) box(0.25, 1.5, 0.9, m.white, [e * 0.95, -1.1, 0]); G(() => { cylZ(0.75, 2.6, m.white, [0, 0, 0]); cylZ(0.8, 0.12, m.steel, [0, 0, 1.3]); cylZ(0.68, 0.04, m.lens, [0, 0, 1.36]); cylZ(0.5, 0.5, m.wrap, [0, 0, -1.5]); }, { p: [0, -1.3, 0], r: [0.7, 0.5, 0] }); }, { p: [-7.6, KB, 0] });
+  });
+});
+
+// =====================================================================
+//  세부 형상: 볼트, 포트, 모선, 냉각 호스, 받침, 손잡이, 조명
+// =====================================================================
+const tpump = (x, th, R) => gone(th) ? null : radial(th, () => G(() => { port(0.16, 0.26, m.ss); cyl(0.21, 0.5, m.white, [0, 0.62, 0]); for (let k = 0; k < 5; k++) coil(0.46 + k * 0.07, 0.21, 0.235, 0.03, m.steel, { chamfer: 0, seg: 16 }); cyl(0.12, 0.2, m.wrap, [0, 0.96, 0]); box(0.2, 0.14, 0.16, K.dark, [0.22, 0.6, 0]); }, { p: [0, R, 0] }), x);
+EXT('진공 용기', () => {
+  for (const s of [-1, 1]) { rim(s * 7, 2.08, 48, 0.028, 0.26); for (const x of [0.45, 1.35, 2.25, 3.15, 4.05, 4.95, 5.85]) coil(s * x, 2.0, 2.05, 0.05, DS(m.ss), { axis: 'x', seg: 72, open: OPEN, chamfer: 0, cap: false }); }
+  for (const [x, th, kind, r] of [[0, 240, 'view', 0.16], [0, 320, 'feed', 0.12], [0, 160, 'gauge', 0.1], [-3.6, 215, 'view', 0.16], [-3.6, 325, 'blank', 0.14], [3.6, 215, 'feed', 0.12], [3.6, 325, 'view', 0.16], [-5.4, 225, 'gauge', 0.1], [-5.4, 315, 'cap', 0.14], [5.4, 225, 'blank', 0.14], [5.4, 315, 'view', 0.16], [-1.8, 270, 'blank', 0.13], [1.8, 270, 'gauge', 0.1], [-7.7, 250, 'view', 0.12], [7.7, 250, 'gauge', 0.1], [-7.7, 320, 'blank', 0.12], [7.7, 320, 'view', 0.12]]) vport(x, th, x * x > 50 ? 1.45 : 1.98, r, 0.3, kind);
+});
+EXT('평형 자기장 코일', () => {
+  const XS = [-6.3, -4.5, -2.7, -0.9, 0.9, 2.7, 4.5, 6.3];
+  radial(280, () => {                       // 전류 모선 두 가닥, 코일마다 인출 단자
+    for (const y of [3.0, 3.16]) box(13.5, 0.045, 0.13, m.copper, [0, y, 0]);
+    for (let x = -6.6; x <= 6.61; x += 1.2) { box(0.08, 0.25, 0.18, m.g10, [x, 3.08, 0]); cylZ(0.02, 0.22, K.bolt, [x, 3.08, 0], { seg: 6 }); }
+    for (const x of XS) { box(0.09, 0.4, 0.04, m.copper, [x - 0.1, 2.82, 0.03]); box(0.09, 0.56, 0.04, m.copper, [x + 0.1, 2.9, -0.03]); for (const [dx, y] of [[-0.1, 3.0], [0.1, 3.16]]) cyl(0.024, 0.1, K.bolt, [x + dx, y, 0], null, { seg: 6 }); box(0.34, 0.07, 0.18, m.g10, [x, 2.675, 0]); }
+  });
+  radial(252, () => {                       // 냉각재 분배관, 코일마다 호스
+    cylX(0.05, 13.5, m.cold, [0, 3.0, -0.1], { seg: 10 }); cylX(0.05, 13.5, m.hot, [0, 3.0, 0.1], { seg: 10 });
+    for (const x of XS) { for (const dz of [-0.1, 0.1]) { strut([x + dz, 2.64, dz], [x + dz, 3.0, dz], 0.02, K.rubber, 6); cyl(0.032, 0.08, K.brass, [x + dz, 2.69, dz], null, { seg: 6 }); cyl(0.032, 0.06, K.brass, [x + dz, 2.94, dz], null, { seg: 6 }); } box(0.05, 0.42, 0.34, m.alu, [x + 0.3, 2.84, 0]); }
+    for (const s of [-1, 1]) { G(() => valve(0.05, m.cold), { p: [s * 6.9, 3.0, -0.1] }); G(() => valve(0.05, m.hot, true), { p: [s * 6.9, 3.0, 0.1] }); }
+  });
+});
+EXT('재순환 전원', () => { for (const [dy, mt] of [[0, m.cableR], [0.16, m.cableK]]) { const [y, z] = cx(280, 3.0 + dy); cable3([-6.75, y, z], [-8.2, y - 0.2, z + 0.3], [-8.5 + dy * 3, KT + 2.6, 0.3], [-8.5 + dy * 3, KT + 1.5, 0.3], 0.05, mt, 22); cyl(0.07, 0.12, K.ceramic, [-8.5 + dy * 3, KT + 1.52, 0.3], null, { seg: 10 }); } });
+EXT('잔류 이온 편향 자석·이온 덤프', () => each(() => {
+  for (const y of [2.62, 3.48]) coil(y, 0.95, 1.0, 0.06, m.steel, { chamfer: 0 }); for (const y of [2.25, 3.85]) bolts(20, 0.985, 0.022, 0.15, y);
+  for (const a of [0.95, 0.95 + PI]) G(() => G(() => port(0.09, 0.2, m.ss, a < 1 ? 'gauge' : 'view'), { p: [0.94, 0, 0], r: [0, 0, -PI / 2] }), { p: [0, 3.05, 0], r: [0, a, 0] });
+  for (const e of [-1, 1]) { bolts(4, 0.3, 0.03, 0.06, 3.58); box(0.52, 0.04, 1.52, m.steel, [e * 1.2, 3.57, 0]); box(0.52, 0.04, 1.52, m.steel, [e * 1.2, 2.53, 0]); }
+}));
+EXT('이온원', () => each(() => { tor(0.8, 0.055, m.alu, [0, 6.62, 0], 'y', { rs: 8, seg: 28 }); tor(0.99, 0.045, m.alu, [0, 5.0, 0], 'y', { rs: 8, seg: 28 }); bolts(14, 0.64, 0.02, 0.1, 6.62); }));
+EXT('중성화 셀', () => each(() => { for (const y of [4.2, 4.7]) coil(y, 0.58, 0.61, 0.04, m.steel, { chamfer: 0 }); G(() => valve(0.03, m.h2), { p: [0.9, 4.45, 0], r: [0, 0, 0.5] }); }));
+EXT('받침 구조', () => {                    // 빔 장치 받침: 아래 것은 용골에, 위 것은 아래 것에 얹음
+  const C = j => j.p.clone().addScaledVector(j.d, 3.05);
+  INJ.forEach(j => { const c = C(j), e = Math.sign(c.z) || 1;
+    if (j.th === 0 || j.th === 180) { const lo = C(INJ.find(q => q.sx === j.sx && q.th === (j.th === 0 ? -50 : 230))); for (const dx of [-0.55, 0.55]) strut([c.x + dx, c.y - 0.5, c.z], [lo.x + dx, lo.y + 0.4, lo.z + e * 0.5], 0.05, m.alu, 6); }
+    else for (const dx of [-1.0, 1.0]) { strut(c, [c.x + dx, KT, e * 1.3], 0.055, m.alu, 6); cyl(0.12, 0.06, m.alu, [c.x + dx, KT + 0.03, e * 1.3], null, { seg: 10 }); } });
+}, 2);
+EXT('주 트러스 (용골)', () => {
+  const E = 36 + D;
+  for (const z of [-0.95, 0.95]) box(2 * E - 1, 0.1, 0.14, m.alu, [0, KT - 0.05, z]);
+  for (let x = -E + 2; x < E; x += 2.4) for (const z of [-1.3, 1.3]) { strut([x - 0.5, KT + 0.03, z], [x - 0.5, KT + 0.16, z], 0.014, K.eva, 5); strut([x + 0.5, KT + 0.03, z], [x + 0.5, KT + 0.16, z], 0.014, K.eva, 5); strut([x - 0.5, KT + 0.16, z], [x + 0.5, KT + 0.16, z], 0.014, K.eva, 5); }
+  for (const [x, z, mt] of [[-E, 1.3, K.ledR], [E, 1.3, K.ledG], [-E, -1.3, K.ledW], [E, -1.3, K.ledW]]) { strut([x, KT, z], [x, KT + 0.5, z], 0.025, m.alu, 6); sph(0.07, mt, [x, KT + 0.56, z], { seg: 8 }); }
+  for (const [x, y, z] of [[-8.2, -2.6, -3.6], [8.2, -2.6, -3.6], [-24, -2.6, -3.4], [24, -2.6, 3.4]]) { const e = Math.sign(z); strut([x, KT, e * 1.3], [x, y - 0.12, z], 0.035, m.alu, 6); strut([x + 1.1, KT, e * 1.3], [x, y - 1.2, z - e * 0.95], 0.022, m.alu, 5); lamp([x, y, z], [0, -y, -z]); }
+  for (const [x, w, mt] of [[-31, 1.1, m.mliK], [-12.4, 0.8, m.mli], [6.2, 0.7, m.mliS], [24.6, 1.0, m.mliK], [33.4, 0.8, m.mli]]) { box(w, 0.5, 0.7, mt, [x, KB + 0.3, -0.7]); box(w + 0.1, 0.04, 0.8, m.alu, [x, KB + 0.03, -0.7]); for (let k = 0; k < 3; k++) cylX(0.035, 0.07, K.bolt, [x + w / 2 + 0.03, KB + 0.3, -0.9 + k * 0.2], { seg: 8 }); }
+});
+EXT('전력 케이블 트레이', () => {
+  for (const [dy, dz, mt] of [[0.3, 0.14, m.cableK], [0, 0.14, m.cableR], [-0.3, 0.14, m.h2], [0.3, -0.12, m.cableK], [-0.3, -0.12, m.cableK]]) cylX(0.05, 66, mt, [0, KY + 0.15 + dy, 1.42 + dz], { seg: 6 });
+  for (let x = -32.4; x <= 32.4; x += 2.4) { box(0.14, 1.2, 0.03, m.alu, [x, KY + 0.15, 1.31]); for (const dy of [-0.45, 0.6]) box(0.14, 0.03, 0.4, m.alu, [x, KY + 0.15 + dy, 1.48]); }
+  for (const [x, w] of [[-15.9, 0.86], [-13.9, 0.86], [-8.5, 2.4], [-4.3, 2.4], [0, 2], [4.3, 2.4], [8.5, 2.4], [13.3, 2], [21.1, 2.6], [30, 3], [-21.1, 2.6], [-30, 3], [10.95, 2.2], [-10.95, 2.2]]) for (const e of [-1, 1]) cable3([x + e * (w / 2 + 0.3), KY + 0.45, 1.42], [x + e * (w / 2 + 0.3), KT + 0.4, 1.5], [x + e * (w / 2 + 0.5), KT + 0.55, 0.6], [x + e * (w / 2 + 0.06), KT + 0.6, 0.3], 0.028, e > 0 ? m.cableK : m.cableR, 14);
+});
+EXT('다이버터 용기', () => { for (const x of [9.62, 12.58]) rim(x, 2.25, 44); for (const [x, th, kind] of [[10.2, 230, 'view'], [10.2, 310, 'gauge'], [12.0, 235, 'blank'], [12.0, 325, 'view']]) vport(x, th, 2.18, 0.14, 0.3, kind); });
+EXT('커스프 변환기 용기', () => { for (const [x, r, n] of [[14.5, 3.245, 60], [15.7, 3.245, 60], [17.2, 2.445, 48], [19.6, 2.445, 48]]) rim(x, r, n); for (const [x, th, kind] of [[18.0, 215, 'view'], [18.9, 325, 'gauge'], [18.4, 270, 'blank']]) vport(x, th, 2.38, 0.14, 0.3, kind); tpump(13.7 + 2.6, 200, 1.48); });
+EXT('역사이클로트론 변환기 진공관 (ICC)', () => {
+  for (let x = 20.2; x < 33.3; x += 2.16) rim(x, 1.345, 28, 0.022, 0.18);
+  for (const [x, th, kind] of [[21.3, 215, 'view'], [23.4, 325, 'gauge'], [27.8, 325, 'view'], [32.1, 215, 'gauge']]) vport(x, th, 1.28, 0.11, 0.26, kind);
+  tpump(25.6, 215, 1.28); tpump(30, 325, 1.28);
+  for (const th of [195, 262, 278, 345]) { if (gone(th)) continue; const [y, z] = cx(th, 1.44); cylX(0.028, 13.1, m.steel, [26.7, y, z], { seg: 6 }); }
+});
+EXT('방열판 분배 배관', () => {             // 방열판 뿌리의 분배관과 밸브
+  for (const s of [-1, 1]) for (const e of [-1, 1]) { cylX(0.07, 23.4, m.hot, [s * (48.1 + D), KY + 0.17, e * 1.1], { seg: 8 }); cylX(0.07, 23.4, m.cold, [s * (48.1 + D), KY - 0.17, e * 1.1], { seg: 8 });
+    for (const x of [40.05 + D, 48.05 + D, 56.05 + D]) { G(() => valve(0.07, m.hot, true), { p: [s * (x - 3.75), KY + 0.17, e * 1.1], r: [e * 1.1, 0, 0] }); for (let i = 0; i < 8; i++) strut([s * x - 3.5 + (2 * i + 0.5) * 7 / 16, KY + 0.17, e * 1.1], [s * x - 3.5 + (2 * i + 0.5) * 7 / 16, KY + 0.06, e * 1.22], 0.022, m.hot, 5); } }
+});
+EXT('관제·거주 모듈', () => {
+  const x = -23, z = -4.4, c = [0, KY, z];
+  for (let i = 0; i < 6; i++) for (const [a, b] of [[58, 122], [142, 200], [204, 262], [266, 324], [328, 398]]) coil(x + (i - 2.5) * 1.267, 2.2, 2.25, 1.2, m.hull, { axis: 'x', p: c, seg: 64, open: [b, a + 360], chamfer: 0.012 });   // 유성체 방호판
+  for (let i = 0; i < 6; i++) for (const th of [70, 110, 160, 240, 300, 350]) radialAt(c, th, () => { for (const dx of [-0.5, 0.5]) cyl(0.022, 0.02, K.bolt, [dx, 2.255, 0], null, { seg: 6 }); }, x + (i - 2.5) * 1.267);
+  for (let k = -3; k <= 3; k++) if (k) for (const th of [48, 132]) radialAt(c, th, () => { tor(0.27, 0.045, m.steel, [0, 2.21, 0], 'y', { rs: 6, seg: 18 }); bolts(8, 0.27, 0.012, 0.12, 2.21); }, x + k * 1.25);
+  for (const th of [90, 12, 168]) for (let k = -3; k <= 2; k++) radialAt(c, th, () => { strut([0.15, 2.24, 0], [0.15, 2.38, 0], 0.016, K.eva, 5); strut([1.0, 2.24, 0], [1.0, 2.38, 0], 0.016, K.eva, 5); strut([0.15, 2.38, 0], [1.0, 2.38, 0], 0.016, K.eva, 5); }, x + k * 1.2);
+  radialAt(c, 270, () => { box(6.6, 0.05, 2.0, m.radCold, [0, 2.36, 0]); for (const dx of [-3, 0, 3]) for (const dz of [-0.8, 0.8]) cyl(0.03, 0.16, m.alu, [dx, 2.26, dz], null, { seg: 6 }); }, x);
+  for (const [dx, th] of [[-3.4, 70], [3.4, 70], [-3.4, 110], [3.4, 110]]) radialAt(c, th, () => { cyl(0.05, 0.12, K.dark, [0, 2.26, 0], null, { seg: 8 }); sph(0.05, K.ledW, [0, 2.34, 0], { seg: 8 }); }, x + dx);
+  cylX(0.7, 0.14, m.steel, [x + 5.98, KY, z]); cylX(0.56, 0.06, m.panel, [x + 6.06, KY, z]); tor(0.26, 0.03, K.eva, [x + 6.12, KY, z], 'x', { rs: 6, seg: 16 }); for (let k = 0; k < 3; k++) { const a = k * PI / 3; strut([x + 6.12, KY + Math.sin(a) * 0.26, z + Math.cos(a) * 0.26], [x + 6.12, KY - Math.sin(a) * 0.26, z - Math.cos(a) * 0.26], 0.018, K.eva, 5); }
+  for (const dx of [-3, 3]) { flange(-2.18, 0.7, 0.86, 0.08, m.steel, 14, { axis: 'z', p: [x + dx, KY, 0] }); flange(-1.36, 0.7, 0.86, 0.08, m.steel, 14, { axis: 'z', p: [x + dx, KY, 0] }); for (const sy of [-1, 1]) strut([x + dx, KY + sy * 0.8, -1.9], [x + dx + 1.2, KY + sy * 1.3, -1.3], 0.04, m.alu, 6); }
+  radialAt(c, 200, () => { cyl(0.03, 1.4, m.steel, [0, 2.9, 0], null, { seg: 6 }); cyl(0.09, 0.1, K.dark, [0, 2.26, 0], null, { seg: 8 }); }, x - 3.2);
+});
+EXT('태양전지판 (대기 전력)', () => { const x = -27.4, z = -4.4; for (const s of [-1, 1]) { cyl(0.16, 0.3, m.steel, [x, KY + s * 2.32, z]); box(2.9, 0.07, 0.12, m.alu, [x, KY + s * 2.52, z]); for (const k of [1, 2, 3]) box(2.9, 0.05, 0.1, m.alu, [x, KY + s * (2.5 + k * 1.9), z - 0.03]); for (const dx of [-1.45, 1.45]) box(0.05, 7.6, 0.1, m.alu, [x + dx, KY + s * 6.3, z - 0.03]); } });
+EXT('마이크로파 송전 안테나', () => G(() => {
+  tor(11.6, 0.09, m.white, [0, 0.3, 0], 'y', { rs: 6, seg: 80 }); tor(6, 0.05, m.brass, [0, 0.8, 0], 'y', { rs: 6, seg: 48 });
+  for (let k = 0; k < 16; k++) { const a = k * PI / 8, b = (k + 1) * PI / 8, q = (t, r, y) => [Math.cos(t) * r, y, Math.sin(t) * r];
+    strut(q(a, 4, 0.5), q(b, 8, 0.5), 0.045, m.alu, 6); strut(q(b, 4, 0.5), q(a, 8, 0.5), 0.045, m.alu, 6); strut(q(a, 8, 0.5), q(b, 11.6, 0.3), 0.04, m.alu, 6); strut(q(b, 8, 0.5), q(a, 11.6, 0.3), 0.04, m.alu, 6);
+    G(() => { box(0.7, 0.22, 0.5, K.dark, [0, 0.29, 0]); for (let f = 0; f < 5; f++) box(0.7, 0.1, 0.02, m.alu, [0, 0.45, -0.2 + f * 0.1]); }, { p: q(a + PI / 16, 10, 0), r: [0, -(a + PI / 16), 0] });
+    for (const r of [2.6, 5.2, 7.4, 9.6]) cyl(0.035, 0.1, K.bolt, q(a, r, 0.22), null, { seg: 6 }); }
+  for (let k = 0; k < 8; k++) { const a = k * PI / 4 + 0.3; strut([Math.cos(a) * 1.7, 1.1, Math.sin(a) * 1.7], [Math.cos(a) * 5.5, 0.82, Math.sin(a) * 5.5], 0.06, m.brass, 8); G(() => { for (let f = 0; f < 6; f++) box(0.03, 0.16, 0.8, m.alu, [-0.5 + f * 0.2, 0.83, 0]); cyl(0.06, 0.1, K.bolt, [0.5, 0.8, 0.3], null, { seg: 8 }); }, { p: [Math.cos(a) * 6, 0, Math.sin(a) * 6], r: [0, -a, 0] }); }
+  flange(1.52, 1.0, 1.82, 0.08, m.steel, 28); cyl(1.0, 0.3, K.dark, [0, 1.66, 0]);
+}, { p: [0, KB - 15.2, 0], r: [0.16, 0, 0.1] }));
+EXT('안테나 짐벌·붐', () => { for (const e of [-1, 1]) { cylX(0.5, 0.5, K.dark, [e * 1.85, KB - 13.3, 0]); G(() => bolts(10, 0.42, 0.025, 0.08), { p: [e * 2.12, KB - 13.3, 0], r: [0, 0, PI / 2] }); } flange(KB - 12.55, 0.7, 1.15, 0.12, m.steel, 18); cable3([0.6, KB - 11, 0.75], [2.6, KB - 12.5, 1.4], [2.8, KB - 14.2, 1.0], [1.2, KB - 14.6, 0.4], 0.06, m.cableK, 20); });
+EXT('수소 탱크', () => { for (const x of [-21.6, -17.8]) { tor(1.61, 0.035, m.steel, [x, KB - 1.75, 0], 'x', { rs: 6 }); tor(1.61, 0.035, m.steel, [x, KB - 1.75, 0], 'z', { rs: 6 }); G(() => port(0.14, 0.2, m.steel, 'cap'), { p: [x, KB - 3.33, 0], r: [PI, 0, 0] }); G(() => valve(0.05, m.h2, true), { p: [x + 0.9, KB - 0.2, 0.9] }); box(0.5, 0.35, 0.4, m.mliK, [x - 0.9, KB + 0.2, -0.8]); } });
+EXT('붕소-11 저장 용기', () => { for (let k = 0; k < 3; k++) { const x = 11.8 + k * 1.1; flange(KB - 0.16, 0.3, 0.5, 0.06, m.steel, 12, { p: [x, 0, 0] }); for (const y of [0.5, 1.3]) coil(KB - y, 0.45, 0.475, 0.05, m.steel, { p: [x, 0, 0], chamfer: 0 }); cyl(0.06, 0.3, m.b11, [x, KB - 2.1, 0], null, { seg: 8 }); } cylX(0.05, 2.6, m.b11, [12.9, KB - 2.25, 0], { seg: 8 }); });
+EXT('헬륨 저장 탱크', () => { for (let k = 0; k < 4; k++) { const x = 16.4 + k * 2.2; tor(0.96, 0.03, m.steel, [x, KB - 1.1, 0], 'x', { rs: 6 }); for (const e of [-1, 1]) strut([x + e * 0.5, KB, 0.5], [x + e * 0.4, KB - 0.3, 0.4], 0.035, m.alu, 6); G(() => valve(0.04, m.he), { p: [x, KB - 0.24, 0.62], r: [0, PI / 2, 0] }); } cylX(0.04, 6.8, m.he, [19.7, KB - 0.24, 0.62], { seg: 8 }); });
+EXT('레이저 송전 터릿', () => G(() => { flange(-0.02, 0.6, 1.0, 0.06, m.steel, 16); for (const e of [-1, 1]) { cylX(0.3, 0.1, K.dark, [e * 1.1, -1.3, 0]); finBank(0.5, 0.5, 0.5, 5, m.alu, [e * 1.16, -0.6, 0], [0, 0, PI / 2]); } }, { p: [-7.6, KB, 0] }));
+EXT('통신 안테나', () => { cyl(0.16, 0.2, m.steel, [24, KY - 0.36, -5.3], [1.4, 0, 0]); box(0.5, 0.4, 0.4, m.mliK, [24, KY, -1.6]); strut([24.6, KY, -1.3], [24.15, KY - 0.38, -5.0], 0.03, m.alu, 6); });
+
+
+
+// =====================================================================
+//  내부 모델 공용 도구 (궤도 p-B11)
+// =====================================================================
+ALLP = true;
+const TAU = PI * 2, c01 = x => Math.min(1, Math.max(0, x)), lrp = (a, b, k) => a + (b - a) * k;
+const hsh2 = n => fr(Math.sin(n * 127.1 + 3.7) * 43758.5453), tw = u => 1 - Math.abs(2 * fr(u) - 1);
+const win = (t, a, b) => sstep(a, a + 0.6, t) * (1 - sstep(b - 0.6, b, t));
+const when = (...r) => t => r.some(([a, b]) => t >= a && t < b);
+const crisp = (n, c, s, o = {}) => fxPoints(n, c, s, Object.assign({ crisp: true, gain: 1.05 }, o));
+const polX = (x, r, th) => V(x, r * Math.sin(th * D2R), r * Math.cos(th * D2R));
+// 남은 쪽 방위각 범위 [a0, a0 + 180] (잘라 낸 구간 바로 다음부터)
+const KA0 = CUTX ? CUTX[1] : 0, KSPAN = CUTX ? 360 - (CUTX[1] - CUTX[0]) : 360;
+const keptTh = u => KA0 + 6 + (KSPAN - 12) * u;
+// x축 둘레: 두께 있는 관, 원판, 가는 고리, 볼트 (잘라 낸 구간은 자동으로 비움)
+function shellX(x1, x2, rIn, rOut, mt, o) { return lathe([[x1, rIn], [x1, rOut], [x2, rOut], [x2, rIn], [x1, rIn]], mt, Object.assign({ axis: 'x', seg: 56 }, o)); }
+const diskX = (x, t, r, mt, rIn = 0.002) => shellX(x - t / 2, x + t / 2, rIn, r, mt);
+function ringX(R, r, mt, x) { const pts = []; for (let i = 0; i <= 8; i++) { const a = i * PI / 4; pts.push([x + r * Math.cos(a), R + r * Math.sin(a)]); } lathe(pts, mt, { axis: 'x', seg: 48 }); }
+function boltsX(x, R, n, len = 0.1) { for (let k = 0; k < n; k++) { const th = (k + 0.5) / n * 360; if (inCut(th)) continue; cylX(0.02, len, K.bolt, polX(x, R, th), { seg: 6 }); } }
+// 살아 움직이는 형상 (병합하지 않음)
+function live(geo, mt, parent) { const me = new THREE.Mesh(geo, mt); me.userData.live = true; me.castShadow = true; (parent || cur).add(me); return me; }
+// 반투명 빛 덩어리 (x축 둘레, 잘라 낸 쪽은 비움)
+function glowX(pts, color, power, gain) { const mt = plasmaMat(color, power, gain), me = new THREE.Mesh(latheGeo(pts, { smooth: true, open: CUTX || undefined, seg: 48 }), mt); me.rotation.set(0, 0, -PI / 2); me.renderOrder = 3; FX.add(me); return mt; }
+// 원호 관 (x축 둘레, 방위각 a→b, 반지름 함수 rf(s))
+const arcPts = (x, a, b, rf, n = 16) => Array.from({ length: n + 1 }, (_, i) => { const s = i / n; return polX(typeof x === 'function' ? x(s) : x, rf(s), lrp(a, b, s)); });
+
+// 속이 보이는 관 안쪽이 햇빛에 하얗게 날지 않도록 쓰는 어두운 금속
+const mIn = det(mat(0x59606a, 0.5, 0.85), 'brushed');
+// 반응로 가운데를 비추는 분홍 조명을 끔 (반응로에서 떨어진 장치를 볼 때)
+function noPlasmaLights() { scene.traverse(o => { if (o.isPointLight && o.color.getHex() === 0xff62cf) o.intensity = 0; }); }
+
+
+// =====================================================================
+//  내부 모델: 역사이클로트론 변환기 (ICC)
+// =====================================================================
+noPlasmaLights();
+const FXL = new THREE.Group(); FXL.position.x = D; FX.add(FXL);
+const LW = (x, r, th) => polX(x + D, r, th), UP = OPEN[1], DN = OPEN[1] + 180, QR = rng(73), OM = 2.4;
+// 전극 극성 표시: 남은 전극 조각 안쪽에 얇은 빛 띠 (이웃끼리 반대 극성)
+const EL = [];
+QUAD.forEach(([a, b], qi) => arcsKept(a, b).forEach(([c, d]) => { const mt = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), me = new THREE.Mesh(latheGeo([[21.05, 1.052], [30.95, 1.052]], { open: [d, c + 360], seg: 64 }), mt); me.rotation.set(0, 0, -PI / 2); me.renderOrder = 2; FXL.add(me); EL.push({ mt, sg: qi % 2 ? -1 : 1 }); }));
+const mFld = flowMat(0xc9d2e3, { n: 6, sp: 0.3, base: 0.35, add: false, a: 0 }), mSp = flowMat(0xffe000, { n: 10, sp: 0.5, base: 0.25, a: 0 }), mRF = flowMat(0x35e06a, { n: 4, sp: 1.6, base: 0.2, a: 0 });
+// 알파의 길: 한 방향으로 도는 나선, 느려질수록 반지름이 줄어듦
+const sx = u => 20.0 + 12.75 * (1.5 * u - 0.5 * u * u), sr = u => lrp(0.92, 0.34, sstep(0.06, 0.95, u));
+{
+  const F = []; for (const th of [UP, DN]) for (const r of [0.3, 0.62, 0.94]) F.push([[polX(20.0, r, th), polX(26.5, r, th), polX(33.0, r, th)], false]);
+  fxTubes(F, 0.012, mFld, FXL);
+  const H = []; for (let i = 0; i <= 260; i++) { const u = i / 260, th = OM * 8 * u * 1.9; H.push(V(sx(u), sr(u) * Math.sin(th), sr(u) * Math.cos(th))); }
+  fxTubes([[H, false]], 0.012, mSp, FXL);
+  const C = []; for (const th of [165, 210]) { const [y, z] = cx(th, 2.0), k = th === 210 ? 1 : 0, xe = k ? 26.8 : 24.6; C.push([[V(24.0, y, z), V(24.0, y + (k ? -0.4 : 0.5), z - 0.5), V(xe, 0.5, -2.5), V(xe, k ? -0.53 : 0.03, -2.5)], false]); }
+  fxTubes(C, 0.05, mRF, FXL);
+}
+const NA = 340, NF = 20;
+const pFast = fxNuc(NA, 'a', 0.072, { parent: FXL }), pSlow = fxNuc(NA, 'a', 0.066, { parent: FXL, gain: 0.45 }), pHit = fxPoints(NF, 0xffffff, 0.2, { gain: 2, parent: FXL });
+// 알파 하나: 처음 위상(ph0)은 제각각, 에너지(e)에 따라 도는 반지름이 다름. 전극의 박자에 맞는 위상(pb)으로 점점 모임
+const SA = Array.from({ length: NA }, (_, i) => { const ph0 = QR() * TAU, pb = (i % 2 ? PI : 0) + (QR() - 0.5) * 1.1; return { o: QR(), ph0, dp: ((pb - ph0 + PI) % TAU + TAU) % TAU - PI, e: 0.3 + 0.7 * Math.sqrt(QR()), v: 0.75 + 0.6 * QR(), cr: 0.02 + 0.07 * QR(), cg: QR() * TAU, k: 0.2 + 0.3 * QR(), wg: 0.4 + 0.5 * QR(), wa: 0.15 + 0.3 * QR() }; });
+
+function tick(T, t) {
+  const all = T >= 26, rf = Math.max(sstep(11, 11.8, T), 0), cab = Math.max(win(T, 20, 26), all ? 1 : 0), sq = Math.cos(2 * OM * t) >= 0 ? 1 : -1;
+  mFld.uniforms.a.value = 0.2 + 0.7 * Math.max(win(T, 6, 11), all ? 0.5 : 0); mSp.uniforms.a.value = 0.35 + 0.4 * win(T, 0, 11); mRF.uniforms.a.value = 0.95 * cab;
+  for (const e of EL) { const p = e.sg * sq; e.mt.opacity = 0.5 * rf; e.mt.color.setHex(p > 0 ? 0xe32222 : 0x1a5cff); }
+  let nf = 0;
+  SA.forEach((q, i) => {
+    const u = fr(t * q.v / 9 + q.o), dec = rf ? 1 : 0, x = dec ? sx(u) : 20 + 12.75 * u, lose = dec ? sstep(0.06, 0.95, u) : 0, r = 0.9 * q.e * lrp(1, q.k, lose);
+    const th = q.ph0 + q.dp * (dec ? sstep(0.08, 0.6, u) : 0) + OM * t + q.wa * Math.sin(q.wg * t + q.cg), slow = lose > 0.5, a = Math.min(1, u / 0.03);
+    const y = r * Math.sin(th) + q.cr * Math.sin(q.cg), z = r * Math.cos(th) + q.cr * Math.cos(q.cg);
+    if (slow) { pSlow.set(i, x, y, z, u > 0.97 ? (1 - u) / 0.03 : 1); pFast.off(i); } else { pFast.set(i, x, y, z, u > 0.97 ? (1 - u) / 0.03 : a); pSlow.off(i); }
+    if (u > 0.965 && nf < NF) pHit.set(nf++, 32.75, y, z, (1 - u) / 0.035);
+  });
+  for (let k = nf; k < NF; k++) pHit.off(k);
+  for (const q of [pFast, pSlow, pHit]) q.done();
+}
+{
+  const ph = when;
+  label('← 커스프에서 온 알파 입자', LW(20.3, 0.9, DN), { off: [-50, 130], show: ph([0, 6], [26, 36]) });
+  label('나선을 그리며 돎', LW(22.6, 0.9, UP), { off: [-90, -150], show: ph([0, 6]) });
+  label('자기장 코일', LW(24.52, 1.64, UP), { off: [-60, -80], show: ph([6, 11], [26, 36]) });
+  label('고른 자기장', LW(27.6, 0.62, UP), { off: [70, -170], show: ph([6, 11]) });
+  label('4분할 전극', LW(28.2, 1.08, UP + 4), { off: [90, -110], show: ph([11, 36]) });
+  label('극성이 약 5 MHz로 바뀜 (빨강 +, 파랑 −)', LW(25.6, 1.05, 225), { off: [-60, 170], show: ph([11, 20]) });
+  label('알파가 느려지며 안쪽으로 모임', LW(30.6, 0.42, DN), { off: [40, 150], show: ph([11, 20]) });
+  label('세라믹 부싱', LW(24.0, 1.7, 165), { off: [-120, -70], show: ph([20, 26]) });
+  label('공진 인덕터 → 변환기 (직류)', V(25.7 + D, -0.25, -2.5), { off: [-150, 120], show: ph([20, 36]) });
+  label('이온 수집판', LW(32.8, 0.9, UP), { off: [-10, -130], show: ph([11, 36]) });
+}
+start({
+  cam: [31.0, 6.4, 11.2], target: [30.2, -0.2, 0], fov: 36, minD: 1.5, maxD: 80, exposure: 0.98, bloom: [0.24, 0.5, 1.9], hl: 0x66d9ff, ao: { radius: 0.8, scale: 1.0 }, envMetal: 0.7, envDiffuse: 0.65, tick, dur: 36,
+  phases: [{ t: 0, name: '알파 유입' }, { t: 6, name: '자기장' }, { t: 11, name: '감속' }, { t: 20, name: '전기 꺼내기' }, { t: 26, name: '전체' }],
+  legend: [{ nuc: 'a', t: '알파 입자 (빠름)' }, { nuc: 'a', gain: 0.5, t: '알파 입자 (느려짐)' }, { c: '#e32222', t: '전극 +', line: true }, { c: '#1a5cff', t: '전극 −', line: true }, { c: '#35e06a', t: '고주파 전류', line: true }]
+});
+
+</script>
+</body>
+</html>
